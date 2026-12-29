@@ -30,6 +30,7 @@ export class FloorRegistry {
 }
 export const floors = new FloorRegistry().floors;
 export interface Run extends FloorRunContext {
+  goal?: string;
   queue: FloorId[];
   events: TowerEventEnvelope[];
   artifacts: ProjectArtifact[];
@@ -240,6 +241,8 @@ export async function step(
         ][i],
       };
     else throw Error("Worker fehlt");
+    if (!r.demo && i === 3 && !out.blocked && out.diff) r.queue.unshift(9);
+    if (!r.demo && i === 9 && out.reason === "TEST_FAILED") r.queue.unshift(10);
     const content = JSON.stringify(out);
     const checksumSha256 = Array.from(
       new Uint8Array(

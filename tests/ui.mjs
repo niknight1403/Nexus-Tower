@@ -40,6 +40,42 @@ try {
       ),
     );
     console.log("OK", page.url());
+    if (!offline) {
+      await page.route("**/api/tower/events/stream", (route) =>
+        route.fulfill({
+          contentType: "text/event-stream",
+          body:
+            "data: " +
+            JSON.stringify({
+              demo: false,
+              githubUrl: "https://github.com/a/cart",
+              goal: "cart.ts",
+              queue: [],
+              events: [],
+              proposals: [],
+              artifacts: [
+                { sourceFloorId: 3, content: { diff: "fixture-patch" } },
+              ],
+            }) +
+            "\n\n",
+        }),
+      );
+      await page.reload();
+      await page.getByText("AI Engineering · Entwicklungsauftrag").click();
+      await page.getByLabel("Entwicklungsauftrag").fill("cart.ts prüfen");
+      await page
+        .getByRole("button", { name: "F03 · Bereit", exact: true })
+        .click();
+      const download = page.waitForEvent("download");
+      await page.getByText(/Patch zur Prüfung/).click();
+      const item = await download;
+      assert.equal(item.suggestedFilename(), "F03.patch");
+      assert.equal(
+        (await import("node:fs")).readFileSync(await item.path(), "utf8"),
+        "fixture-patch",
+      );
+      console.log("Patch-Download mit SSE-Fixture OK");
+    }
     await page.close();
   }
 } finally {

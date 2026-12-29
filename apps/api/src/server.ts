@@ -62,6 +62,7 @@ for (const kind of ["ingest", "swarm", "apex"])
     Params: { id: string };
     Body: {
       githubUrl: string;
+      goal?: string;
       autopilot: boolean;
       demo: boolean;
       status: string;
@@ -77,7 +78,13 @@ for (const kind of ["ingest", "swarm", "apex"])
         let r: Run;
         if (kind === "ingest") {
           if (typeof b?.githubUrl !== "string") throw Error();
+          if (
+            b.goal !== undefined &&
+            (typeof b.goal !== "string" || b.goal.length > 500)
+          )
+            throw Error();
           r = start(b.githubUrl, b.demo === true, b.autopilot === true);
+          if (!r.demo) r.goal = b.goal?.trim();
         } else {
           if (
             !active ||
@@ -89,13 +96,11 @@ for (const kind of ["ingest", "swarm", "apex"])
           vote(r, req.params.id, b.status === "APPROVED");
         }
         await commit(r);
-        return rep
-          .code(202)
-          .send({
-            traceId: r.traceId,
-            projectId: r.projectId,
-            status: r.events[0].status,
-          });
+        return rep.code(202).send({
+          traceId: r.traceId,
+          projectId: r.projectId,
+          status: r.events[0].status,
+        });
       } catch {
         return rep
           .code(400)

@@ -22,6 +22,7 @@ function App() {
   const [r, set] = useState<Run>(),
     [id, select] = useState(50),
     [tab, show] = useState("Etage"),
+    [goal, setGoal] = useState(""),
     [url, input] = useState(""),
     [auto, toggle] = useState(false),
     [error, fail] = useState(""),
@@ -73,7 +74,7 @@ function App() {
             body: JSON.stringify(
               key
                 ? { status: approve ? "APPROVED" : "REJECTED" }
-                : { githubUrl: url.trim(), autopilot: auto, demo },
+                : { goal, githubUrl: url.trim(), autopilot: auto, demo },
             ),
           },
         );
@@ -154,6 +155,36 @@ function App() {
           })}
         </svg>
       </section>
+      {!offline && (
+        <details className="mb-3">
+          <summary>AI Engineering · Entwicklungsauftrag</summary>
+          <input
+            className="w-full my-2"
+            maxLength={500}
+            aria-label="Entwicklungsauftrag"
+            placeholder="z. B. Warenkorb in cart.ts gegen leere Einträge absichern"
+            value={goal}
+            onChange={(e) => setGoal(e.target.value)}
+          />
+          <p>
+            Ohne Auftrag sucht F03 nach offenen Code-Markierungen. Nur lokales
+            Modell. Keine Zugangsdaten eingeben.
+          </p>
+        </details>
+      )}
+      {r && !r.demo && (
+        <section className="mb-3">
+          <small>AI ENGINEERING</small>
+          <h4>{r.goal || "Automatische Codeanalyse"}</h4>
+          <div className="flex flex-wrap gap-2">
+            {[2, 3, 9, 10].map((i) => (
+              <button key={i} onClick={() => jump(i)}>
+                {floors[i].code} · {labels[state(i)]}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="flex gap-2 flex-wrap mb-3">
         {!offline && (
           <>
@@ -258,6 +289,18 @@ function App() {
                 {f.allowedTools.map((t) => (
                   <code key={t}>{t}</code>
                 ))}
+                {typeof artifact?.content.diff === "string" && (
+                  <a
+                    className="block my-3 text-cyan-300"
+                    download={f.code + ".patch"}
+                    href={
+                      "data:text/plain;charset=utf-8," +
+                      encodeURIComponent(artifact.content.diff)
+                    }
+                  >
+                    Patch zur Prüfung herunterladen ↓
+                  </a>
+                )}
                 {artifact && (
                   <details>
                     <summary>Artefakt anzeigen</summary>

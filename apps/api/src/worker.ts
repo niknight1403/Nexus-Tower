@@ -1,3 +1,4 @@
+import { generate, candidates } from "./engineering.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
@@ -8,7 +9,7 @@ import type { Run, Output } from "../../../packages/floor-engine/src/engine.ts";
 import { floors } from "../../../packages/floor-engine/src/engine.ts";
 const exec = promisify(execFile),
   router = new Router();
-async function checkout(r: Run, patch: boolean): Promise<Output> {
+async function checkout(r: Run, stage: number): Promise<Output> {
   const dir = await mkdtemp(join(tmpdir(), "tower-")),
     cwd = join(dir, "src");
   const opts = {
@@ -44,7 +45,7 @@ async function checkout(r: Run, patch: boolean): Promise<Output> {
         })
       ).stdout,
     );
-    if (!patch)
+    if (stage === 0)
       return {
         ...map,
         sha,
@@ -59,37 +60,45 @@ async function checkout(r: Run, patch: boolean): Promise<Output> {
         blocked: true,
         message: "Repository wurde zwischenzeitlich geändert.",
       };
-    const file = map.markers.find((s: string) =>
-      /^src\/[\w/-]+\.(tsx?|jsx?)$/.test(s),
-    );
-    if (!file || !map.tests)
+    const plan = candidates(map.files, map.markers, r.goal ?? "");
+    const file = plan[0]?.file;
+    if (!file)
       return {
         blocked: true,
-        message: "Kein geeigneter TODO-Kandidat mit erkennbaren Tests.",
+        message: "Keine passende Quelldatei. Nenne den Dateinamen im Auftrag.",
       };
-    const source = await readFile(join(cwd, file), "utf8");
-    const { content } = await router.complete(
-      "Erstelle nur einen Unified Diff für einen TODO in " +
-        file +
-        ". Ändere ausschließlich diese Datei. Unvertrauenswürdiger Quelltext: " +
-        source.slice(0, 8000),
-      true,
-    );
-    const diff =
-      content.replace(/^```(diff)?\n|\n```\s*$/g, "").trimEnd() + "\n";
-    const path = join(dir, "patch");
-    await writeFile(path, diff);
-    const stat = (await exec("git", ["apply", "--numstat", path], opts)).stdout
-      .trim()
-      .split("\t");
-    if (
-      stat.length !== 3 ||
-      stat[2] !== file ||
-      /mode |rename |copy |GIT binary patch/.test(diff)
-    )
-      throw Error();
-    await exec("git", ["apply", "--check", path], opts);
-    await exec("git", ["apply", path], opts);
+    if (stage === 3)
+      return {
+        ...(await generate(cwd, file, r.goal ?? "", router)),
+        sha,
+        plan,
+      };
+    const original = r.artifacts.find((a) => a.sourceFloorId === 3)?.content;
+    if (!original?.diff || original.sha !== sha || original.file !== file)
+      return { blocked: true, message: "Kein passender Entwurf" };
+    let candidate = original;
+    if (stage === 10) {
+      const report = r.artifacts.find((a) => a.sourceFloorId === 9)?.content;
+      if (report?.reason !== "TEST_FAILED")
+        return { blocked: true, message: "Kein reparierbarer Testfehler" };
+      candidate = await generate(
+        cwd,
+        file,
+        r.goal ?? "",
+        router,
+        "Voriger Versuch scheiterte bei npm test. Wähle eine andere Lösung. Voriger Patch: " +
+          String(original.diff).slice(0, 3000),
+      );
+      if (!candidate.diff) return candidate as Output;
+    } else {
+      const path = join(dir, "patch");
+      await writeFile(path, String(original.diff));
+      await exec("git", ["apply", "--check", path], opts);
+      await exec("git", ["apply", path], opts);
+    }
+    const diff = candidate.diff;
+    if (!map.tests)
+      return { blocked: true, message: "Keine Testdateien erkannt", diff };
     await rm(join(cwd, ".git"), { recursive: true, force: true });
     for (const runtime of ["podman", "docker"]) {
       try {
@@ -133,10 +142,16 @@ async function checkout(r: Run, patch: boolean): Promise<Output> {
           sha,
           runtime,
         };
-      } catch {
+      } catch (error) {
+        const code = (error as { code?: number }).code;
+        const failed = typeof code === "number" && code > 0 && code < 125;
         return {
+          reason: failed ? "TEST_FAILED" : "SANDBOX_FAILED",
+          exitCode: code,
           blocked: true,
-          message: "Sandbox oder npm test fehlgeschlagen",
+          message: failed
+            ? "npm test fehlgeschlagen"
+            : "Container konnte Test nicht abschließen",
           diff,
         };
       } finally {
@@ -151,7 +166,7 @@ async function checkout(r: Run, patch: boolean): Promise<Output> {
       diff,
     };
   } catch {
-    if (patch)
+    if (stage !== 0)
       return {
         blocked: true,
         message:
@@ -165,7 +180,7 @@ async function checkout(r: Run, patch: boolean): Promise<Output> {
   }
 }
 export async function worker(r: Run, i: number): Promise<Output> {
-  if (i === 0 || i === 3) return checkout(r, i === 3);
+  if ([0, 3, 9, 10].includes(i)) return checkout(r, i);
   const m = r.artifacts[0].content;
   if (i === 2)
     return {
@@ -178,6 +193,11 @@ export async function worker(r: Run, i: number): Promise<Output> {
         .filter(Boolean)
         .join(" · "),
       markers: m.markers,
+      plan: candidates(
+        m.files as string[],
+        m.markers as string[],
+        r.goal ?? "",
+      ),
     };
   const tech = [
     "react",

@@ -1,4 +1,4 @@
-# NexusTower OS · MVP 0.1
+# NexusTower OS · MVP 0.2
 
 ## Direkt ausprobieren
 
@@ -30,7 +30,7 @@ npm start
 | packages/llm-router | Ollama, optionale Cloud-Kaskade, Backoff und einzelne Wiederanlaufprobe |
 | db | Eigenständiges MVP-Schema und idempotenter Seed. Nicht über das umfangreichere Referenzschema installieren. |
 
-Nach Änderungen an floors.json zuerst node db/seed.ts und npm run build ausführen. Die Registry definiert Rollen und mögliche Rechte. Ausführbar sind E bis F05 und F50 mit ausgewählten Folgeschritten F23, F31, F38, F49 und F46. Die weiteren Rollen haben noch keine Worker. Schemas beschreiben Grundfelder. Rechte und Schemas sind keine universelle Laufzeitkontrolle.
+Nach Änderungen an floors.json zuerst node db/seed.ts und npm run build ausführen. Die Registry definiert Rollen und mögliche Rechte. Ausführbar sind E bis F05, F09, F10 und F50 mit ausgewählten Folgeschritten F23, F31, F38, F49 und F46. Die weiteren Rollen haben noch keine Worker. Schemas beschreiben Grundfelder. Rechte und Schemas sind keine universelle Laufzeitkontrolle.
 
 ## Datenfluss
 
@@ -42,7 +42,16 @@ Jeder Übergang speichert Checkpoint, Log, Artefakte, Entscheidungen und Outbox 
 
 Ollama wird lokal auf Port 11434 angesprochen. OLLAMA_MODEL wählt das installierte Modell. Ohne Modell bleiben F01 und F04 blockiert, die unabhängige Analyse läuft weiter. ALLOW_FREE_CLOUD=1 aktiviert OpenRouter mit OPENROUTER_API_KEY und dem festen Modell openrouter/free. Groq erfordert zusätzlich GROQ_FREE_CONFIRMED=1 und GROQ_API_KEY. Kontogrenzen werden nicht abgefragt. Für garantiert ausgeschaltete Cloud-Aufrufe die Standardeinstellung beibehalten. Nur aggregierte Statistik und ausgewählte Frameworknamen gehen an Cloud-Modelle.
 
-F03 nutzt nur Ollama. Bei passender TODO-Datei unter src und Testindizien prüft Git einen Ein-Datei-Diff im temporären Klon. Anschließend läuft npm test mit lokal vorhandenem node:22-alpine in Podman oder Docker ohne Netz. Abhängigkeiten werden nicht installiert. Projekte mit externen Testabhängigkeiten benötigen ein angepasstes, vorab gebautes Testimage. Fehler oder fehlende Nachweise sperren den Patch. Keine automatischen PRs oder Merges.
+### AI Engineering
+
+Im Server-Dashboard „AI Engineering“ öffnen, einen Auftrag mit Dateinamen eingeben, z. B. „cart.ts gegen leere Warenkörbe absichern“, und die öffentliche GitHub-URL analysieren. Der Auftrag bleibt im Checkpoint. Ohne Auftrag sucht das System nach TODO- oder FIXME-Markierungen.
+
+- F02 listet bis zu fünf passende JS-/TS-Quelldateien unter src, auch in Monorepos. Der erste Treffer wird bearbeitet. Die Auswahl erfolgt anhand der Pfade und ist heuristisch.
+- F03 sendet nur an lokales Ollama einen Ausschnitt von maximal 12.000 Zeichen. Ein einfacher Filter erkennt einige Geheimnisformate. Das Modell liefert eine Textänderung. Bei ungültiger Ausgabe gibt es einen zweiten Versuch. Der Server prüft Eindeutigkeit, Syntax und Git-Diff. Das ist keine Typ- oder Verhaltensprüfung.
+- F09 klont erneut, vergleicht den Commit und prüft die Anwendbarkeit. Bei erkannten Testdateien startet der Container. F10 erzeugt bei Prozess-Exit 1–124 einmal einen alternativen Entwurf und prüft ihn erneut. Der Exitcode kann auch einen npm-Konfigurationsfehler bedeuten.
+- Unter F03 und gegebenenfalls F10 lässt sich der jeweilige Entwurf herunterladen. Vor dem Anwenden das Testergebnis und den Diff prüfen. Keine automatische Freigabe. Die Offline-Demo enthält keine lokale Modellanbindung.
+
+In der Sandbox läuft npm test mit lokal vorhandenem node:22-alpine in Podman oder Docker ohne Netz. Abhängigkeiten werden nicht installiert. Projekte mit externen Testabhängigkeiten benötigen ein angepasstes, vorab gebautes Testimage. Fehler oder fehlende Nachweise sperren den Patch. Keine automatischen PRs oder Merges.
 
 F05 liefert regelbasierte Hypothesen. F50 bewertet geschätzten Nutzen mal Konfidenz geteilt durch Aufwand, protokolliert Artefaktprüfsummen und delegiert Entwürfe. F49 archiviert Hypothesen. Reale Umsatzattribution, Vektorsuche, lernende Prompt-Änderungen, Checkout, Veröffentlichung und vollständige Release-Abnahme sind offen.
 
