@@ -97,7 +97,8 @@ jobs:
           emulator -list-avds | grep NexusQA
           emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics > /tmp/emu.log 2>&1 &
           pid=$!
-          trap 'tail -20 /tmp/emu.log; kill "$pid" || true' EXIT
+          logcat_pid=""
+          trap 'free -m || true; echo "--- emu.log ---"; tail -40 /tmp/emu.log || true; echo "--- logcat ---"; tail -80 /tmp/logcat.txt || true; [ -n "$logcat_pid" ] && kill "$logcat_pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true' EXIT
           sleep 5
           kill -0 "$pid"
           timeout 90 adb wait-for-device
@@ -106,6 +107,8 @@ jobs:
             sleep 2
           done
           adb shell getprop sys.boot_completed | grep 1
+          adb logcat -b main,system,crash -v brief '*:W' > /tmp/logcat.txt 2>&1 &
+          logcat_pid=$!
           # A fresh guest may still be locked or settling after boot/install.
           adb shell svc power stayon true
           adb shell input keyevent KEYCODE_WAKEUP
@@ -142,6 +145,7 @@ jobs:
             fi
             adb shell pidof de.niknight.nexustower.rel062
             for retry in {1..10}; do
+              echo "ui_dump retry=$retry"
               adb shell rm -f /sdcard/view.xml
               adb shell uiautomator dump /sdcard/view.xml || true
               adb exec-out cat /sdcard/view.xml > /tmp/view.xml || true

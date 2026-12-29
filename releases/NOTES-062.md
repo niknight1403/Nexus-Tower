@@ -5,7 +5,7 @@ Pre-Release mit dem vollständigen **Aurora-Glass-UI-Umbau** für Desktop, Mobil
 ## Neuerungen in 0.6.2
 
 - **Aurora-Glass-Designsystem** (`#0B1020`, dezente Teal-/Sky-/Violett-Akzente `#2DD4BF` / `#38BDF8` / `#8B5CF6`):
-  - Abgerundete Frosted-Glass-Karten (`backdrop-filter`), schwebende Pill-Navigation über die **8 echten Cluster** (`Kern`, `Engineering`, `DevOps`, `Produkt`, `Sales`, `Markt`, `Governance`, `Apex`) plus zentralen `Tower`-Hub.
+  - Abgerundete Frosted-Glass-Karten (`backdrop-filter` auf Desktop `>= 1024 px`, performante transluzente Glasflächen ohne Blur-Overhead auf Mobilgeräten/Android), schwebende Pill-Navigation über die **8 echten Cluster** (`Kern`, `Engineering`, `DevOps`, `Produkt`, `Sales`, `Markt`, `Governance`, `Apex`) plus zentralen `Tower`-Hub.
   - Großzügiges mehrspaltiges Desktop-Cockpit (`>= 1024 px`) und daumenfreundliches Mobile-Layout (`360–430 px`) mit 5-Tab-Bottom-Dock (`Tower`, `Hubs`, `Studio`, `Sprints`, `Umsatz`).
 - **Interaktiver 3D-Glasturm (`GlassTower3D`)**:
   - Reine Inline-SVG-Isometrie auf leuchtender Rundplattform mit Orbit-Ring, Etagen-Fassaden ohne doppelte Codes und 5 dynamischen Callout-Badges aus dem echten `floors`- und Laufstatus.

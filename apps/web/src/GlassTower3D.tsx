@@ -132,7 +132,6 @@ export function GlassTower3D({
           stroke="url(#agRingGrad)"
           strokeWidth="2.4"
           strokeOpacity="0.45"
-          className="ag-orbit-ring"
         />
 
         {/* Subtle connector lines to callouts */}
@@ -228,19 +227,19 @@ export function GlassTower3D({
               )}
 
               {/* Crisp floor code plate directly on key glass facades — NO duplicate codes! */}
-              <text
-                x={cx - tier.w * 0.52}
-                y={topY + dy * 0.62 + tier.h * 0.45}
-                fill="rgba(240,249,255,0.92)"
-                fontSize={tier.id === 50 ? "10.5" : "8.5"}
-                fontWeight="700"
-                fontFamily="ui-sans-serif, system-ui, sans-serif"
-                textAnchor="middle"
-                transform={`skewY(17)`}
-                style={{ transformOrigin: `${cx - tier.w * 0.52}px ${topY + dy * 0.62 + tier.h * 0.45}px` }}
-              >
-                {tier.code}
-              </text>
+              <g transform={`translate(${cx - tier.w * 0.52}, ${topY + dy * 0.62 + tier.h * 0.45}) skewY(17)`}>
+                <text
+                  x="0"
+                  y="0"
+                  fill="rgba(240,249,255,0.92)"
+                  fontSize={tier.id === 50 ? "10.5" : "8.5"}
+                  fontWeight="700"
+                  fontFamily="ui-sans-serif, system-ui, sans-serif"
+                  textAnchor="middle"
+                >
+                  {tier.code}
+                </text>
+              </g>
             </g>
           );
         })}
@@ -252,13 +251,11 @@ export function GlassTower3D({
           strokeWidth="8"
           strokeOpacity="0.22"
           strokeLinecap="round"
-          className="ag-orbit-ring"
         />
         <path
           d="M 86 244 A 94 26 0 0 0 274 244"
           stroke="url(#agRingGrad)"
           strokeWidth="2.8"
-          className="ag-orbit-ring"
         />
         <ellipse cx="180" cy="244" rx="102" ry="30" stroke="rgba(45, 212, 191, 0.25)" strokeWidth="1" strokeDasharray="8 14" />
 
