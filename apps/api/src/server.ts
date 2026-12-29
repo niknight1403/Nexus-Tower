@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { current, q, save } from "./store.ts";
 import { worker } from "./worker.ts";
+import { recordRevenue, revenueSummary } from "./revenue.ts";
 import { TowerRedisBus } from "../../../packages/floor-engine/src/redisBus.ts";
 import {
   start,
@@ -40,6 +41,20 @@ app.get("/", async (_, rep) =>
   rep.type("text/html").send(readFileSync("dist/index.html")),
 );
 app.get(root + "state", async () => active ?? null);
+app.post(root + "revenue", async (req, rep) => {
+  try {
+    const result = await recordRevenue(q, active, req.body);
+    return rep.code(result.created ? 201 : 200).send(result);
+  } catch (e) {
+    return rep
+      .code(400)
+      .send({ error: e instanceof Error ? e.message : "Buchung ungültig" });
+  }
+});
+app.get(root + "revenue/summary", async (_, rep) => {
+  if (!active) return rep.code(404).send({ error: "Kein Lauf vorhanden" });
+  return revenueSummary(q, active.projectId);
+});
 app.get(root + "events/stream", async (_, rep) => {
   rep.hijack();
   const s = rep.raw;

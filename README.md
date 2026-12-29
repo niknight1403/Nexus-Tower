@@ -53,7 +53,11 @@ Im Server-Dashboard „AI Engineering“ öffnen, einen Auftrag mit Dateinamen e
 
 In der Sandbox läuft npm test mit lokal vorhandenem node:22-alpine in Podman oder Docker ohne Netz. Abhängigkeiten werden nicht installiert. Projekte mit externen Testabhängigkeiten benötigen ein angepasstes, vorab gebautes Testimage. Fehler oder fehlende Nachweise sperren den Patch. Keine automatischen PRs oder Merges.
 
-F05 liefert regelbasierte Hypothesen. F50 bewertet geschätzten Nutzen mal Konfidenz geteilt durch Aufwand, protokolliert Artefaktprüfsummen und delegiert Entwürfe. F49 archiviert Hypothesen. Reale Umsatzattribution, Vektorsuche, lernende Prompt-Änderungen, Checkout, Veröffentlichung und vollständige Release-Abnahme sind offen.
+F05 liefert regelbasierte Hypothesen. F50 bewertet geschätzten Nutzen mal Konfidenz geteilt durch Aufwand, protokolliert Artefaktprüfsummen und delegiert Entwürfe. F49 archiviert Hypothesen. Vektorsuche, lernende Prompt-Änderungen, Checkout, automatische Zahlungsanbieter-Webhooks, Veröffentlichung und vollständige Release-Abnahme sind offen.
+
+## Umsatzattribution
+
+POST /api/tower/revenue nimmt externalTxId, amountCents (positive Ganzzahl in Cent), optional currency (EUR, USD, GBP, CHF), provider und occurredAt (ISO 8601) als JSON an. Buchungen werden nur angenommen, wenn ein freigegebener Apex-Beschluss (F50) im aktuellen Lauf vorliegt; Demo-Läufe sind ausgeschlossen. Jede Buchung wird dem Projekt, dem Apex-Beschluss und der Etage F50 zugeordnet. external_tx_id ist eindeutig: Eine Wiederholung mit identischen Daten liefert die bestehende Buchung mit HTTP 200, abweichende Daten werden abgelehnt. GET /api/tower/revenue/summary liefert Summen je Währung, je Apex-Beschluss und die letzten 20 Buchungen des aktuellen Projekts. Im Dashboard zeigt der Reiter „Umsatz“ die Übersicht und ein Buchungsformular. Eine automatische Stripe- oder Digistore24-Webhook-Anbindung ist nicht enthalten.
 
 ## Prüfungen
 

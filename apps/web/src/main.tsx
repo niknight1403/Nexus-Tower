@@ -1,4 +1,9 @@
 import { QuickPanel } from "./QuickPanel.tsx";
+import {
+  loadRevenue,
+  bookRevenue,
+  type RevenueSummary,
+} from "./revenue.ts";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -88,7 +93,14 @@ function App() {
     [auto, toggle] = useState(false),
     [error, fail] = useState(""),
     [busy, lock] = useState(false),
-    [online, connect] = useState(false);
+    [online, connect] = useState(false),
+    [rev, setRev] = useState<RevenueSummary>(),
+    [revError, setRevError] = useState(""),
+    [revMessage, setRevMessage] = useState(""),
+    [revBusy, setRevBusy] = useState(false),
+    [txId, setTxId] = useState(""),
+    [amount, setAmount] = useState(""),
+    [provider, setProvider] = useState("manual");
   const f = floors[id],
     events = r?.events ?? [],
     dec = r?.decision;
@@ -129,6 +141,53 @@ function App() {
     es.onerror = () => connect(false);
     return () => es.close();
   }, []);
+  useEffect(() => {
+    if (tab !== "Umsatz" || offline) return;
+    void refreshRevenue();
+  }, [tab, r?.projectId, r?.decision?.status]);
+  async function refreshRevenue() {
+    try {
+      setRev(await loadRevenue());
+      setRevError("");
+    } catch (e) {
+      setRev(undefined);
+      setRevError(
+        e instanceof Error ? e.message : "Umsatzübersicht nicht verfügbar",
+      );
+    }
+  }
+  async function book() {
+    const cents = Math.round(Number(amount.replace(",", ".")) * 100);
+    if (!Number.isFinite(cents) || cents <= 0) {
+      setRevError("Bitte einen positiven Betrag in Euro eingeben.");
+      return;
+    }
+    setRevBusy(true);
+    setRevError("");
+    setRevMessage("");
+    try {
+      const res = await bookRevenue({
+        externalTxId: txId.trim(),
+        amountCents: cents,
+        provider,
+      });
+      setRevMessage(
+        (res.created ? "Buchung gespeichert: " : "Buchung bestand bereits: ") +
+          res.revenue.externalTxId +
+          " · " +
+          (res.revenue.amountCents / 100).toFixed(2) +
+          " " +
+          res.revenue.currency,
+      );
+      setTxId("");
+      setAmount("");
+      await refreshRevenue();
+    } catch (e) {
+      setRevError(e instanceof Error ? e.message : "Buchung fehlgeschlagen");
+    } finally {
+      setRevBusy(false);
+    }
+  }
   async function action(demo: boolean, key?: string, approve = false) {
     lock(true);
     fail("");
@@ -399,7 +458,7 @@ function App() {
         </aside>
         <article id="floor-detail">
           <nav>
-            {["Etage", "Freigaben", "Logs"].map((t) => (
+            {["Etage", "Freigaben", "Logs", "Umsatz"].map((t) => (
               <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
                 {t}
                 {t === "Freigaben" && pending ? " " + pending : ""}
@@ -514,10 +573,105 @@ function App() {
                   </section>
                 ))}
               </>
+            ) : tab === "Umsatz" ? (
+              <>
+                <small>F50 · APEX-ATTRIBUTION</small>
+                <h4>Umsatz-Ledger</h4>
+                {offline ? (
+                  "Im Offline-Betrieb ohne Server nicht verfügbar."
+                ) : (
+                  <>
+                    {revError && <p role="alert">{revError}</p>}
+                    {revMessage && <p role="status">{revMessage}</p>}
+                    {!r ? (
+                      "Starte einen Lauf, um Umsatz dem freigegebenen Apex-Beschluss zuzuordnen."
+                    ) : !dec || dec.status !== "APPROVED" ? (
+                      "Umsatzbuchungen sind erst nach freigegebenem Apex-Beschluss (F50) möglich."
+                    ) : (
+                      <section>
+                        <p>
+                          Buchungen werden dem Projekt und dem freigegebenen
+                          Apex-Beschluss zugeordnet (Etage F50, Snapshot mit{" "}
+                          {dec.snapshot.length} Artefakten).
+                        </p>
+                        <label>
+                          Transaktions-ID
+                          <input
+                            aria-label="Transaktions-ID"
+                            value={txId}
+                            maxLength={120}
+                            placeholder="z. B. stripe-tx-123"
+                            onChange={(e) => setTxId(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Betrag in Euro
+                          <input
+                            aria-label="Betrag in Euro"
+                            inputMode="decimal"
+                            value={amount}
+                            placeholder="99.00"
+                            onChange={(e) => setAmount(e.target.value)}
+                          />
+                        </label>
+                        <label>
+                          Anbieter
+                          <select
+                            aria-label="Anbieter"
+                            value={provider}
+                            onChange={(e) => setProvider(e.target.value)}
+                          >
+                            <option value="manual">Manuell</option>
+                            <option value="stripe">Stripe</option>
+                            <option value="digistore24">Digistore24</option>
+                            <option value="invoice">Rechnung</option>
+                          </select>
+                        </label>
+                        <button
+                          className="primary"
+                          disabled={revBusy || !txId.trim() || !amount.trim()}
+                          onClick={() => book()}
+                        >
+                          Umsatz buchen
+                        </button>
+                      </section>
+                    )}
+                    {rev && (
+                      <section>
+                        <small>ZUSAMMENFASSUNG</small>
+                        {!rev.totals.length ? (
+                          <p>Noch keine Umsatzbuchungen für dieses Projekt.</p>
+                        ) : (
+                          rev.totals.map((t) => (
+                            <p key={t.currency}>
+                              <strong>
+                                {(t.amountCents / 100).toFixed(2)} {t.currency}
+                              </strong>{" "}
+                              · {t.count}{" "}
+                              {t.count === 1 ? "Buchung" : "Buchungen"}
+                            </p>
+                          ))
+                        )}
+                        {rev.recent.map((x) => (
+                          <div key={x.externalTxId} className="my-2 text-sm">
+                            <small>
+                              {x.occurredAt.slice(0, 16).replace("T", " ")} UTC
+                              · {x.provider} · F{x.attributedFloorId}
+                            </small>{" "}
+                            {(x.amountCents / 100).toFixed(2)} {x.currency} ·{" "}
+                            {x.externalTxId}
+                          </div>
+                        ))}
+                      </section>
+                    )}
+                  </>
+                )}
+              </>
             ) : !events.length ? (
               "Noch keine Ereignisse."
             ) : null}
             {tab !== "Freigaben" &&
+              tab !== "Umsatz" &&
               events
                 .filter((e) => tab === "Logs" || e.sourceFloor === id)
                 .map((e) => (
