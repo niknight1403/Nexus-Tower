@@ -17,12 +17,18 @@ if (db instanceof pg.Client) {
   await db.connect();
   await db.query("SELECT pg_advisory_lock(507751)");
 }
-if (db)
-  for (const file of ["schema", "schema_sprints", "seed_floors"]) {
-    const sql = readFileSync("db/" + file + ".sql", "utf8");
-    if (db instanceof pg.Client) await db.query(sql);
-    else await db.exec(sql);
+try {
+  if (db)
+    for (const file of ["schema", "schema_sprints", "seed_floors"]) {
+      const sql = readFileSync("db/" + file + ".sql", "utf8");
+      if (db instanceof pg.Client) await db.query(sql);
+      else await db.exec(sql);
+    }
+} finally {
+  if (db instanceof pg.Client) {
+    await db.query("SELECT pg_advisory_unlock(507751)");
   }
+}
 export const legacyStoreActive = db !== null;
 export async function q(sql: string, ...args: unknown[]) {
   if (!db) throw Error("MANDANTENMODUS_KEIN_LEGACY_STORE");

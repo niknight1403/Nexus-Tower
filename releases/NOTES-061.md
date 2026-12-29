@@ -9,6 +9,7 @@ Dieses Release bündelt den aktuellen geprüften Entwicklungsstand seit `0.5.2-p
 - **Deployment-Paket & Render Free Tier**: `Dockerfile`, `compose.yml` (`app`-Profil), `deploy/preflight.mjs`, Reverse-Proxy-/systemd-Vorlagen, Host-freies `GET /healthz`, SSE-sicheres `SIGTERM`-Beenden, `RENDER_EXTERNAL_URL`-Fallback, idempotentes `seedAdminFromEnv()` vor dem Start und eingebaute OLED-Anmeldeseite ([`docs/deployment.md`](../docs/deployment.md)).
 - **Härtung im Release-Commit**:
   - `render.yaml` setzt `ipAllowList: []` für `nexustower-db` (rein interner Datenbankzugriff innerhalb des Render-Netzwerks statt `0.0.0.0/0`).
+  - `apps/api/src/store.ts` gibt `pg_advisory_lock(507751)` nach der Schema-Initialisierung im `finally`-Block wieder frei, sodass Rolling-Deploys ohne Downtime nicht mehr gegen den laufenden Alt-Container blockieren.
   - `.dockerignore`-Regel für `tests/projects/dateiagent/plugin.ts` durch einen Regressionstest in `tests/deploy.ts` abgesichert.
   - Einheitliche Versionierung auf `0.6.1` (`package.json`, Web-Oberfläche, `SprintsPanel`, `.env.example`, Android-Manifest und CI-Abnahme).
   - `npm audit --audit-level=moderate`: 0 bekannte Schwachstellen.

@@ -302,3 +302,9 @@ test("deploy: .dockerignore keeps tests/projects/dateiagent/plugin.ts in build c
   assert.match(raw, /^!tests\/projects\/$/m);
   assert.match(raw, /^!tests\/projects\/dateiagent\/$/m);
 });
+
+test("deploy: store.ts releases pg_advisory_lock(507751) after schema bootstrap", () => {
+  const raw = readFileSync("apps/api/src/store.ts", "utf8");
+  assert.match(raw, /pg_advisory_lock\(507751\)/);
+  assert.match(raw, /finally\s*\{[\s\S]*?pg_advisory_unlock\(507751\)/);
+});
