@@ -54,6 +54,7 @@ export interface Run extends FloorRunContext {
   queue: FloorId[];
   paused?: FloorId[];
   expectedSha?: string;
+  operation?: "TEST"|"BUILD";
   events: TowerEventEnvelope[];
   artifacts: ProjectArtifact[];
   proposals: SwarmProposal[];
@@ -272,7 +273,7 @@ export async function step(
       };
     else throw Error("Worker fehlt");
     if(!r.demo && handler && (i===5 || i===46)) out={...await handler(r),...out};
-    if (!r.demo && (i === 3 || i === 9 || i === 10)) advance(r, i, out);
+    if (!r.demo && !r.operation && (i === 3 || i === 9 || i === 10)) advance(r, i, out);
     const content = JSON.stringify(out);
     const checksumSha256 = Array.from(
       new Uint8Array(

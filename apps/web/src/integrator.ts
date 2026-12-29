@@ -28,6 +28,6 @@ export function intentOf(q:string, question:boolean):Intent {
   if (/reparier|beheb|fixe?\b/i.test(q)) return "Reparatur";
   if (/veröffentl|deploy|push|release/i.test(q)) return "Veröffentlichung";
   if (/apk|build|kompil/i.test(q)) return "Build";
-  if (/tests? (ausführen|starten)|teste\b|führe .*test/i.test(q)) return "Test";
+  if (/tests? (ausführen|starten)|teste\b|führe .*test/i.test(q) && !/reparier|entwick|implement/i.test(q)) return "Test";
   return /entwick|erstell|implement|verbesser|optimier|integrier|intigrier/i.test(q)?"Entwicklung":"Werkzeug";
 }

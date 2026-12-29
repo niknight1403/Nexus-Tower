@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile,realpath,stat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { FloorId } from "../../../packages/shared-types/src/tower.ts";
@@ -104,12 +104,19 @@ export async function runBuildJob(input: {
   const run =
     input.run ??
     (async (args: string[], dir: string) => {
+      const runtime=job.runtime;
+      if(runtime!=="docker"&&runtime!=="podman")throw Error("CONTAINER_FEHLT");
+      const name="nexus-build-"+crypto.randomUUID();
       try {
-        const result = await exec("npm", args, {
-          cwd: dir,
+        const result = await exec(runtime, [
+          "run","--rm","--pull=never","--name",name,"--network=none",
+          "--read-only","--user=65534:65534","--cap-drop=ALL","--security-opt=no-new-privileges",
+          "--pids-limit=100","--memory=512m","--cpus=1","--tmpfs","/tmp:size=128m",
+          "-v",dir+":/src:ro","-w","/src","node:22-alpine","sh","-ec",
+          'cp -R /src/. /tmp/work && cd /tmp/work && export HOME=/tmp && exec npm "$@"',"npm",...args
+        ], {
           timeout: STEP_TIMEOUT_MS,
           maxBuffer: MAX_OUTPUT,
-          env: cleanEnv(dir),
         });
         return { code: 0, stdout: result.stdout, stderr: result.stderr };
       } catch (error) {
@@ -119,6 +126,8 @@ export async function runBuildJob(input: {
           stdout: String(e.stdout ?? ""),
           stderr: String(e.stderr ?? ""),
         };
+      } finally {
+        await exec(runtime,["rm","-f",name],{timeout:5000}).catch(()=>{});
       }
     });
 
@@ -145,7 +154,9 @@ export async function runBuildJob(input: {
   for (const name of input.artifacts ?? []) {
     if (!/^[\w./-]{1,120}$/.test(name) || name.includes("..")) continue;
     try {
-      const content = await readFile(join(cwd, name));
+      const file=join(cwd,name);
+      if(await realpath(file)!==file||(await stat(file)).size>50000000)continue;
+      const content = await readFile(file);
       const artifact: BuildArtifact = {
         name,
         bytes: content.byteLength,

@@ -198,3 +198,39 @@ test("F03–F09: zwei Dateien, Regression, isolierter Build und Patchtest", {tim
    assert.equal(git("status","--porcelain").toString(),"");
  }finally{rmSync(parent,{recursive:true,force:true})}
 });
+
+test("Eigenständiger Testlauf meldet Fehler und verändert keinen Quellcode", {timeout:150000},async t=>{
+ if(!runtime){
+   if(required)assert.fail("Container erforderlich");
+   t.skip("Container-Laufzeit fehlt");return;
+ }
+ const {parent,source,git}=repository();
+ try{
+  const worker=createWorker({clone:localClone(source)});
+  const r=start("https://github.com/fixture/cart",false,false);
+  r.queue=[0,9];r.operation="TEST";r.expectedSha=git("rev-parse","HEAD").toString().trim();
+  while(r.queue.length)await step(r,worker);
+  const a=r.artifacts.at(-1)!;
+  assert.equal(a.sourceFloorId,9);assert.equal(a.content.loopState,"STOPPED");assert.equal(a.content.exitCode,1);
+  assert.equal(r.artifacts.length,2);assert.equal(git("status","--porcelain").toString(),"");
+ }finally{rmSync(parent,{recursive:true,force:true})}
+});
+
+test("Eigenständiger Build schreibt ausschließlich im isolierten Container", {timeout:150000},async t=>{
+ if(!runtime){
+   if(required)assert.fail("Container erforderlich");
+   t.skip("Container-Laufzeit fehlt");return;
+ }
+ const {parent,source,git}=repository();
+ try{
+  writeFileSync(join(source,"package.json"),JSON.stringify({scripts:{build:"echo built > result.txt && test -s result.txt"}}));
+  git("add",".");git("-c","user.name=Fixture","-c","user.email=fixture@example.org","commit","-qm","build");
+  const worker=createWorker({clone:localClone(source)});
+  const r=start("https://github.com/fixture/cart",false,false);
+  r.queue=[0,9];r.operation="BUILD";r.expectedSha=git("rev-parse","HEAD").toString().trim();
+  while(r.queue.length)await step(r,worker);
+  const a=r.artifacts.at(-1)!;
+  assert.equal(a.sourceFloorId,9);assert.equal(a.content.loopState,"PASSED",String(a.content.message));assert.equal(a.content.exitCode,0);
+  assert.equal(git("status","--porcelain").toString(),"");
+ }finally{rmSync(parent,{recursive:true,force:true})}
+});

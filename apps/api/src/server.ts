@@ -338,6 +338,7 @@ for (const kind of ["ingest", "swarm", "apex"])
       githubUrl: string;
       goal?: string;
       expectedSha?:string;
+      operation?:string;
       maxRepairs?: number;
       autopilot: boolean;
       demo: boolean;
@@ -367,6 +368,12 @@ for (const kind of ["ingest", "swarm", "apex"])
           if (!r.demo) {
             if(b.expectedSha!==undefined&& (typeof b.expectedSha!=="string"||! /^(?:[a-f0-9]{40})$/.test(b.expectedSha)))throw Error();
             r.expectedSha=b.expectedSha;
+            if(b.operation!==undefined){
+              if(!r.expectedSha||!["TEST","BUILD"].includes(b.operation))throw Error();
+              r.operation=b.operation as "TEST"|"BUILD";
+              r.queue=[0,9];
+              r.autopilot=false;
+            }
             r.goal = b.goal?.trim();
             r.maxRepairs = repairLimit(b.maxRepairs);
           }

@@ -10,6 +10,42 @@ public final class MainActivity extends Activity {
     private static final String USB = "http://127.0.0.1:4331/";
     private WebView tower;
     private volatile boolean online;
+    private byte[] exportBytes;
+    private void exportText(String url) {
+        if (exportBytes != null || url == null || url.length() > 900000 ||
+            !(url.startsWith("data:text/plain;charset=utf-8,") ||
+              url.startsWith("data:text/markdown;charset=utf-8,"))) return;
+        String text = android.net.Uri.decode(url.substring(url.indexOf(',')+1));
+        byte[] bytes = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (bytes.length > 300000) return;
+        String file = url.startsWith("data:text/markdown") ? "NexusTower.md" :
+            text.startsWith("diff --git ") ? "NexusTower.patch" :
+            text.startsWith("{") ? "NexusTower.json" : "NexusTower.txt";
+        android.content.Intent save = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+        save.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        save.setType("text/plain");
+        save.putExtra(android.content.Intent.EXTRA_TITLE, file);
+        exportBytes = bytes;
+        try { startActivityForResult(save, 61); }
+        catch (android.content.ActivityNotFoundException e) {
+            exportBytes = null;
+            android.widget.Toast.makeText(this,"Keine Dateiauswahl verfügbar",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override protected void onActivityResult(int requestCode,int resultCode,android.content.Intent data) {
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=61)return;
+        byte[] bytes=exportBytes;
+        exportBytes=null;
+        if(bytes==null || resultCode!=RESULT_OK || data==null || data.getData()==null ||
+            !"content".equals(data.getData().getScheme())) return;
+        try(OutputStream stream=getContentResolver().openOutputStream(data.getData(),"wt")) {
+            if(stream==null)throw new IOException();
+            stream.write(bytes);
+        } catch(IOException | RuntimeException e) {
+            android.widget.Toast.makeText(this,"Export fehlgeschlagen",android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
     private void offline() {
         online=false;
         CookieManager.getInstance().setAcceptCookie(false);
@@ -62,6 +98,7 @@ public final class MainActivity extends Activity {
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
             }
         });
+        tower.setDownloadListener((url,ua,disposition,mime,size)->exportText(url));
         setContentView(tower);
         String token=getIntent().getStringExtra("nexus_session");
         getIntent().removeExtra("nexus_session");

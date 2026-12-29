@@ -23,6 +23,7 @@ export function Studio({
     [mesh, open] = useState(false),
     [caps, status] = useState<{server?:boolean;mesh?:boolean;smithy?:boolean;localModel?:string}>({}),
     [inventory,setInventory]=useState<{tool:string;state:string;permission:string}[]>([]),
+    [op,setOp]=useState<"BUILD"|"TEST">(),
     [goal, plan] = useState("");
   const [ctx, remember] = useState(fresh),
     [prompt, edit] = useState("");
@@ -31,6 +32,7 @@ export function Studio({
     edit("");
     source("");
     setLog([]);
+    setOp(undefined);
     plan("");
     open(false);
     setTask("");
@@ -79,6 +81,7 @@ export function Studio({
     if (ctx.turns.length && result.context.turns[0] !== ctx.turns[0])
       setLog([]);
     add("Du · " + q);
+    setOp(undefined);
     plan("");
     open(false);
     if (!result.question) source("");
@@ -114,6 +117,18 @@ export function Studio({
       add(
         localGuide(result.prompt) ?? "Für freie Antworten ist das lokale Sprachmodell auf dem Server erforderlich.",
       );
+    if(!result.question&&!result.context.readOnly&&!result.context.local&&!result.context.files&&
+      (result.context.intent==="Test"&&steps.includes("test")||result.context.intent==="Build"&&steps.includes("build")&&!/apk|android/i.test(q))){
+      if(offline){add("Für die Ausführung wird der lokale Server mit Testcontainer benötigt.");lock(false);return}
+      try{
+        const data=await scan();
+        const test=result.context.intent==="Test";
+        setOp(test?"TEST":"BUILD");plan(data.commitSha);
+        edit((test?"npm test":"npm run build")+" · "+repo+" @ "+data.commitSha);
+        add("Prüfe den Commit und bestätige den isolierten Lauf. Keine Codeänderung.");
+      }catch(e){add(String(e))}finally{lock(false)}
+      return;
+    }
     let evidence=snapshot;
     if (!offline && !result.context.local && !result.context.files && steps.includes("engineer")) {
       try { evidence=await scan() }
@@ -179,7 +194,7 @@ export function Studio({
             );
           }
         }
-        if (k === "test" && !offline) await answer("Projekt "+repo+"\n\nAuftrag im Gesprächsverlauf\n• Sind die Tests bestanden?\n\nVorrangige Vorgaben · Nur lesen.");
+        if (k === "test" && !offline && !steps.includes("engineer")) await answer("Projekt "+repo+"\n\nAuftrag im Gesprächsverlauf\n• Sind die Tests bestanden?\n\nVorrangige Vorgaben · Nur lesen.");
         if (k === "test" && offline)
           add(
             "Tests · " +
@@ -262,10 +277,11 @@ export function Studio({
       {prompt && (
         <section>
           <label>
-            {ctx.intent==="Testplan"?"Testplan":goal?"Entwicklungsauftrag":"Prompt"} · bearbeitbar
+            {op?"Isolierter Prüflauf":(ctx.intent==="Testplan"?"Testplan":goal?"Entwicklungsauftrag":"Prompt")+" · bearbeitbar"}
             <textarea
               className="w-full"
               rows={8}
+              readOnly={!!op}
               value={prompt}
               maxLength={3500}
               disabled={busy}
@@ -294,12 +310,14 @@ export function Studio({
             try {
               await api("ingest", {
                 githubUrl: repo,
+                operation: op,
                 goal: prompt,
                 expectedSha:goal,
                 maxRepairs,
                 demo: false,
                 autopilot: false,
               });
+              setOp(undefined);
               plan("");
               add("Projektlauf gestartet.");
             } catch (e) {
@@ -309,7 +327,7 @@ export function Studio({
             }
           }}
         >
-          F03 mit diesem Auftrag starten
+          {op==="TEST"?"Tests im Container starten":op==="BUILD"?"Build im Container starten":"F03 mit diesem Auftrag starten"}
         </button>
       )}
       {run && !run.demo && (

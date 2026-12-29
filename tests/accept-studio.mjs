@@ -34,6 +34,14 @@ try{
   await page.getByText("Auftrag senden").click();
   await page.getByText("Testplan erstellt.",{exact:false}).waitFor();
   assert.match(await prompt.inputValue(),/^Testplan/);
+  if(width===1280){
+   for(const [command,label] of [["Tests ausführen","Tests im Container starten"],["Build starten","Build im Container starten"]]){
+    await task.fill(command);
+    await page.getByText("Auftrag senden").click();
+    await page.getByText(label,{exact:true}).waitFor();
+    assert.equal(await page.getByText(/F03 mit diesem Auftrag/).count(),0);
+   }
+  }
   await page.getByLabel("Öffentliche GitHub-URL").fill("https://github.com/example/other");
   assert.equal(await prompt.count(),0);
   assert.deepEqual(errors,[]);assert.deepEqual(post,[]);

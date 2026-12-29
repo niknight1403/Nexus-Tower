@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import {execFileSync} from "node:child_process";
 import type { Run } from "../../../packages/floor-engine/src/engine.ts";
 import { SPRINTS, sprintForFloor } from "../../../packages/shared-types/src/sprints.ts";
 import {
@@ -343,6 +344,10 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
         if (!root)
           return rep.code(403).send({ error: "BAUWURZEL_NICHT_KONFIGURIERT" });
         const r = await project(req);
+        if(r.demo||!r.artifacts[0]?.content.sha)throw Error("ECHTER_COMMIT_ERFORDERLICH");
+        const git=(...args:string[])=>execFileSync("git",args,{cwd:root,timeout:5000,encoding:"utf8",env:{PATH:process.env.PATH,GIT_CONFIG_NOSYSTEM:"1"}}).trim();
+        if(git("rev-parse","HEAD")!==r.artifacts[0].content.sha || git("status","--porcelain"))
+          throw Error("BAUWURZEL_STAND_WEICHT_AB");
         const job = await runBuildJob({
           projectId: r.projectId,
           cwd: root,

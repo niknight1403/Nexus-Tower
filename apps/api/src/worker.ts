@@ -1,3 +1,4 @@
+import {runBuildJob,detectRuntime} from "./buildFactory.ts";
 import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
 import { generateGroup, targets, candidates, classifyFailure } from "./engineering.ts";
 import { execFile } from "node:child_process";
@@ -77,6 +78,14 @@ async function checkout(
         blocked: true,
         message: "Repository wurde zwischenzeitlich geändert.",
       };
+    if(stage===9&&r.operation){
+      const runtime=await detectRuntime();
+      if(runtime==="none")return {blocked:true,sha,message:"Container fehlt. Kein Skript ausgeführt."};
+      await rm(join(cwd,".git"),{recursive:true,force:true});
+      const job=await runBuildJob({cwd,projectId:r.projectId,commit:sha,steps:[r.operation],runtime});
+      const ok=job.status==="PASSED";
+      return {job,sha,exitCode:job.steps[0]?.exitCode,blocked:!ok,loopState:ok?"PASSED":"STOPPED",message:job.steps[0]?.command+" · "+(ok?"erfolgreich":"fehlgeschlagen")+" · "+sha.slice(0,8)};
+    }
     const plan = candidates(map.files, map.markers, r.goal ?? "");
     let selected:string[];
     try {selected=targets(map.files,map.markers,r.goal??"")}catch(e){return {blocked:true,sha,message:(e as Error).message}}

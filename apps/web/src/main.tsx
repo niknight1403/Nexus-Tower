@@ -377,7 +377,8 @@ function App() {
           {r.artifacts.filter(a=>a.sourceFloorId===9).map(a=><details key={a.id}>
            <summary>Prüfprotokoll · {String(a.content.loopState??"offen")}</summary>
            <p>Ausgangstest {String(a.content.baselineStatus??"offen")} · Build {String(a.content.buildStatus??"offen")} · Exitcode {String(a.content.exitCode??"offen")}</p>
-           <pre>{String(a.content.diff??"")}</pre>
+           <pre>{a.content.job?JSON.stringify(a.content.job,null,2):String(a.content.diff??"")}</pre>
+           <a download={"Pruefung-"+r.traceId+".json"} href={"data:text/plain;charset=utf-8,"+encodeURIComponent(JSON.stringify({repo:r.githubUrl,traceId:r.traceId,artifact:a},null,2))}>Protokoll herunterladen ↓</a>
           </details>)}
           <h4>{r.goal || "Automatische Codeanalyse"}</h4>
           <p>
