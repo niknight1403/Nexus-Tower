@@ -9,12 +9,15 @@ import { EventEmitter } from "node:events";
 import { current, q, save } from "./store.ts";
 import { worker } from "./worker.ts";
 import { recordRevenue, revenueSummary } from "./revenue.ts";
+import { registerSprintRoutes } from "./sprintRoutes.ts";
+import { registerSprintFloors } from "./sprintFloors.ts";
 import { TowerRedisBus } from "../../../packages/floor-engine/src/redisBus.ts";
 import {
   start,
   step,
   vote,
   log,
+  registerFloorHandler,
   type Run,
 } from "../../../packages/floor-engine/src/engine.ts";
 const app = Fastify({ bodyLimit: 16384 }),
@@ -31,6 +34,9 @@ async function commit(r: Run) {
   active = r;
   stream.emit("state");
 }
+// Sprint 2-10: real floor handlers replace the thin presence audit.
+const sprintFloorsRegistered = registerSprintFloors(registerFloorHandler);
+registerSprintRoutes(app, { q, run: () => active });
 app.addHook("onRequest", async (req, rep) => {
   const host = req.headers.host;
   if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
@@ -53,7 +59,7 @@ app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  try{return await studioAnswer(prompt, studioRouter, active)}
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
-app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY}));
+app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
 app.get(root + "state", async () => active ?? null);
 app.post(root + "revenue", async (req, rep) => {
   try {

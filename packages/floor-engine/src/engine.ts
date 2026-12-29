@@ -33,6 +33,21 @@ export class FloorRegistry {
 export const floors = new FloorRegistry().floors;
 /** Registry entries without an implementation must never claim success. */
 export const executableFloors = new Set<number>([0, 1, 2, 3, 4, 5, 9, 10, 23, 31, 38, 46, 49, 50]);
+/** A sprint module registers a real handler for its floor. */
+export type FloorHandler = (r: Run) => Promise<Output>;
+const handlers = new Map<number, FloorHandler>();
+export function registerFloorHandler(floorId: number, handler: FloorHandler) {
+  if (!Number.isInteger(floorId) || floorId < 0 || floorId > 50)
+    throw Error("Etage ungültig");
+  handlers.set(floorId, handler);
+}
+export function floorHandlerCount() {
+  return handlers.size;
+}
+export function handledFloors() {
+  return [...handlers.keys()].sort((a, b) => a - b);
+}
+
 export interface Run extends FloorRunContext {
   goal?: string;
   maxRepairs?: number;
@@ -143,11 +158,12 @@ export async function step(
 ) {
   const i = r.queue.shift();
   if (i === undefined) return;
+  const handler = handlers.get(i);
   let out: Output;
   const name = r.githubUrl.split("/").pop()!.trim();
   const plan = r.decision?.rationale;
   try {
-    if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content); } else if (!executableFloors.has(i)) {
+    if (handler && !r.demo) { out = await handler(r); } else if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content); } else if (!executableFloors.has(i)) {
       r.queue = [];
       out = { blocked: true, message: "Etage nicht implementiert; kein Worker ausgeführt." };
     } else if (r.demo && (i === 9 || i === 10)) {

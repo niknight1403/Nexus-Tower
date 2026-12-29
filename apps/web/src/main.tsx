@@ -3,6 +3,7 @@ import {Studio} from "./Studio.tsx";
 import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
 import { SwarmPanel } from "./SwarmPanel.tsx";
 import { QuickPanel } from "./QuickPanel.tsx";
+import { SprintsPanel } from "./SprintsPanel.tsx";
 import {
   loadRevenue,
   bookRevenue,
@@ -298,6 +299,7 @@ function App() {
         </svg>
       </section>
       <Studio offline={offline} run={r} onPaths={onPaths}/>
+      <SprintsPanel offline={offline}/>
       {offline && <QuickPanel onPaths={onPaths} />}
       {!offline && (
         <details className="mb-3">

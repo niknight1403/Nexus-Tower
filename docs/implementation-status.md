@@ -1,6 +1,6 @@
-# NexusTower 1.0 – Implementierungsstand (29.12.2026)
+# NexusTower 1.0 – Implementierungsstand (29.12.2026, Stand 0.6.0-preview)
 
-**Status: 0/10 vollständig abgenommen. Sprint 1 teilweise implementiert, blockiert.**
+**Status: 0/10 vollständig abgenommen. Sprint 1 teilweise implementiert und blockiert. Sprints 2–10 als funktionsfähige Module implementiert und geprüft, aber nicht mandantenfähig freigegeben.**
 
 Arbeitsbasis: GitHub-Main `d47cd9dbe4d9f415bebb605c895d4b3b1fd45369`. Das verbindliche Backlog-Dokument ist im Repository noch nicht vorhanden. Die Grundlage ist gegen den öffentlich verfügbaren Quellstand entwickelt und nicht als produktive mandantenfähige Version freigegeben.
 
@@ -9,15 +9,19 @@ Die folgenden reversiblen Grundlagen entsprechen den ausdrücklich übermittelte
 | Sprint | Status | Nachweis bzw. Voraussetzung |
 |---|---|---|
 | 1 Projektzentrale/Mandanten | Teilweise implementiert, blockiert | Separate SQL-Migration und RLS-Tests; kryptografische OIDC-Verifikation ohne Netz. Original-Backlog, OIDC-Code/PKCE/Sessions, produktive Auth-/Store-Verdrahtung, projektgebundene SSE/Worker, Redis-ACLs, private GitHub-Secrets und Migrationszuordnung fehlen. |
-| 2 DeepAgent | Nicht begonnen | Nach Sprint 1 und Backlog-Abgleich. |
-| 3 Integrator | Nicht begonnen | Nach Sprint 2. |
-| 4 Agentenschwarm | Nicht begonnen | Nach Sprint 3. |
-| 5 OmniMesh | Nicht begonnen | Nach Sprint 4; reale Free-Tier-Nachweise fehlen. |
-| 6 AI Engineering | Nicht begonnen | Nach Sprint 5. |
-| 7 Loop Engineering | Nicht begonnen | Nach Sprint 6. |
-| 8 Build Factory | Nicht begonnen | Nach Sprint 7; Container-Runtime fehlt lokal. |
-| 9 Mobile Studio | Nicht begonnen | Nach Sprint 8. |
-| 10 Release Engine | Nicht begonnen | Nach Sprint 9; zwei E2E, APK-Signatur und physisches Gerät fehlen. |
+| 2 DeepAgent | Implementiert und geprüft | `deepAgent.ts`: Sitzung, Aufgabenplan aus Belegen, beleggebundene Antworten, Aufgabenabschluss; Etagen F01, F02, F04, F25, F27, F28. Offen: produktive Bindung an verifizierte Identität. |
+| 3 Integrator | Implementiert und geprüft | `integrator.ts`: Register, HMAC-Signaturprüfung in konstanter Zeit, Doppel-Erkennung, Statuswechsel; nur der abgeleitete Signaturschlüssel wird gespeichert. Offen: echte Zustellung ausgehender Ereignisse. |
+| 4 Agentenschwarm | Implementiert und geprüft | `agentSwarm.ts`: vier Rollen, Budget 1–4, Übereinstimmungsquote, Widerspruchsliste; keine gegenseitige Verifikation, keine Veröffentlichung. |
+| 5 OmniMesh | Implementiert und geprüft | `omniMesh.ts`: Katalog aus Konfiguration, strikt kostenfreier Routenplan mit Ablehnungsgründen, Ausführungsprotokoll; ohne Route gesperrt. Offen: reale Free-Tier-Nachweise. |
+| 6 AI Engineering | Implementiert und geprüft | `engineeringJobs.ts`: Auftragsschlange, Entwurfsversionen, Syntax- und Geheimnisprüfung, eindeutiger Freigabe-Gate. Patch-Wirkung bleibt an F09 gebunden. |
+| 7 Loop Engineering | Implementiert und geprüft | `loopTelemetry.ts`: Rundenprotokoll, Korrekturbudget, Stoppgründe; F09/F10 nutzen weiter den Container-Worker. Ohne Container-Laufzeit bleibt jeder Patch gesperrt. |
+| 8 Build Factory | Implementiert und geprüft | `buildFactory.ts`: feste Schritte CHECK/TEST/BUILD, bereinigte Umgebung ohne Tokens, kein Netz, Artefakt-Prüfsummen. Offen: Container-Runtime im Zielsystem. |
+| 9 Mobile Studio | Implementiert und geprüft | `mobileStudio.ts`: Manifestprüfung, Vorprüfung für JDK/SDK/Keystore außerhalb des Repositories, APK-Prüfsumme, Gerätesitzungen. Offen: physisches Gerät und Produktionsschlüssel. |
+| 10 Release Engine | Implementiert und geprüft | `releaseEngine.ts`: sieben Prüfungen, Gate OPEN/LOCKED/APPROVED, Manifest-Prüfsumme, Herkunft, benannter Freigeber; UNKNOWN blockiert wie FAIL. Offen: zwei E2E-Nachweise auf echtem Gerät. |
+
+## Sprints 2–10 (0.6.0-preview)
+
+Die neun Module liegen in `apps/api/src/` (`deepAgent`, `integrator`, `agentSwarm`, `omniMesh`, `engineeringJobs`, `loopTelemetry`, `buildFactory`, `mobileStudio`, `releaseEngine`), dazu `sprintCommon.ts`, `sprintFloors.ts` und `sprintRoutes.ts`. Verträge: `packages/shared-types/src/sprints.ts`. Tabellen: `db/schema_sprints.sql`, mandantenfähige Variante `db/migrations/002_sprints_tenant.sql` (ausschließlich explizit auszuführen). Die Engine registriert 42 Etagen-Handler; ohne Registrierung bleibt das Verhalten unverändert. Dokumentation und API: `docs/sprints-2-10.md`.
 
 ## Neue Dateien
 - `db/migrations/001_tenant_foundation.sql`: transaktionale, ausschließlich explizit auszuführende Migration nach `db/schema.sql`. Verweigert jede nichtleere mandantenbezogene Alt-Datenbank, statt Eigentümer zu erfinden oder Daten zu löschen. Erstellt mandantenbezogene Projekte, Chatstrukturen, Identitäten/Mitgliedschaften, zusammengesetzte Fremdschlüssel und RLS. RLS schützt nur mit richtig provisioniertem nichtprivilegiertem Runtime-Benutzer und ausschließlich serverseitig kontrolliertem Transaktions-Scope; Rollen- und Identitätszuordnung ist noch nicht produktiv verdrahtet. Identität und eigene Mitgliedschaft werden in der neuen Transaktionshilfe mit minimalen SELECT-Berechtigungen geprüft.
@@ -32,11 +36,13 @@ Das Original-Backlog und den vorhandenen Arbeitsbaum zugänglich machen und abgl
 
 Keine externen Modellaufrufe, keine bezahlten Dienste, keine Releases oder Deployments. Kein physisches Gerät verwendet.
 
-## Tatsächlich ausgeführte Prüfungen
+## Tatsächlich ausgeführte Prüfungen (0.6.0-preview, 29.12.2026)
 - `npm run check`: bestanden nach Korrektur des Node-Typimports.
 - `node --test tests/oidc-foundation.ts tests/tenant-foundation.ts`: 5/5 bestanden.
-- `npm test`: 119 Tests, 115 bestanden, 0 fehlgeschlagen, 4 übersprungen (3 fehlende Container-Runtime, 1 fehlender separat konfigurierter Gateway-Checkout). Die neue Migration ist ausschließlich in frischen Testdatenbanken geprüft, nicht auf einem produktiven PostgreSQL-Server.
+- `npm test`: 132 Tests, 128 bestanden, 0 fehlgeschlagen, 4 übersprungen (3 fehlende Container-Runtime, 1 fehlender separat konfigurierter Gateway-Checkout). Die neue Migration ist ausschließlich in frischen Testdatenbanken geprüft, nicht auf einem produktiven PostgreSQL-Server.
 - `npm run build`: bestanden; die beiden versionierten dist-Dateien blieben unverändert.
+- `node --test tests/sprints.ts`: 13/13 bestanden (Plan, Antwortbindung, Signatur, Budget, Gate, Schleife, Baujob, Manifest, Release, alle 42 Etagen, PGlite-Persistenz).
+- Serverstart mit frischer PGlite-Datenbank; Sprint-Routen per HTTP geprüft: Sitzung, Frage, Schwarm, Mesh-Plan, Auftrag mit Entwurf, Schleifenentscheidung, Release-Gate, Signaturannahme, Ablehnung mit 401, Doppel-Erkennung, Pausieren, Baujob-Sperre ohne Bauwurzel (403).
 - `git diff --check`: bestanden nach Staging ausschließlich der betroffenen Dateien. Keine neuen Abhängigkeiten oder Produktions-Keys; keine externe Systemänderung.
 
 ## Main-Konsolidierung

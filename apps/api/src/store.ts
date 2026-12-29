@@ -12,7 +12,7 @@ if (db instanceof pg.Client) {
   await db.connect();
   await db.query("SELECT pg_advisory_lock(507751)");
 }
-for (const file of ["schema", "seed_floors"]) {
+for (const file of ["schema", "schema_sprints", "seed_floors"]) {
   const sql = readFileSync("db/" + file + ".sql", "utf8");
   if (db instanceof pg.Client) await db.query(sql);
   else await db.exec(sql);

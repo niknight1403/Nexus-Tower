@@ -1,6 +1,6 @@
-# NexusTower OS · 0.5.2 Preview
+# NexusTower OS · 0.6.0 Preview
 
-Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-052.md).
+Aktueller Stand und Grenzen siehe [Release-Hinweise 0.6.0](releases/NOTES-060.md) und [Sprints 2–10](docs/sprints-2-10.md).
 
 ## Direkt ausprobieren
 
@@ -33,6 +33,24 @@ npm start
 | db | Eigenständiges MVP-Schema und idempotenter Seed. Nicht über das umfangreichere Referenzschema installieren. |
 
 Nach Änderungen an floors.json zuerst node db/seed.ts und npm run build ausführen. Die Registry definiert Rollen und mögliche Rechte. Ausführbar sind E bis F05, F09, F10 und F50 mit ausgewählten Folgeschritten F23, F31, F38, F49 und F46. Die weiteren Rollen haben noch keine Worker. Schemas beschreiben Grundfelder. Rechte und Schemas sind keine universelle Laufzeitkontrolle.
+
+## Sprints 2–10
+
+Neun Module bedienen 42 der 51 Etagen und sind über `/api/tower/` sowie das Dashboard-Panel „Sprints 2–10“ erreichbar.
+
+| Sprint | Modul | Etagen |
+|---|---|---|
+| 2 DeepAgent | `apps/api/src/deepAgent.ts` | F01, F02, F04, F25, F27, F28 |
+| 3 Integrator | `apps/api/src/integrator.ts` | F16, F18–F22, F30, F42 |
+| 4 Agentenschwarm | `apps/api/src/agentSwarm.ts` | F05, F41, F43, F48 |
+| 5 OmniMesh | `apps/api/src/omniMesh.ts` | F06, F07, F08, F14, F26 |
+| 6 AI Engineering | `apps/api/src/engineeringJobs.ts` | F11, F13, F24, F29 |
+| 7 Loop Engineering | `apps/api/src/loopTelemetry.ts` | F39, F40 |
+| 8 Build Factory | `apps/api/src/buildFactory.ts` | F17 |
+| 9 Mobile Studio | `apps/api/src/mobileStudio.ts` | F15 |
+| 10 Release Engine | `apps/api/src/releaseEngine.ts` | F12, F32–F37, F44–F47 |
+
+F03, F09 und F10 bleiben beim vorhandenen Patch- und Schleifen-Worker. Jede Etage berichtet nur, was der gescannte Stand belegt; ein fehlender Nachweis sperrt das Ergebnis. API, Sicherheitsentscheidungen und offene Grenzen stehen in [docs/sprints-2-10.md](docs/sprints-2-10.md).
 
 ## Datenfluss
 
