@@ -27,6 +27,7 @@ import {
 import {
   authenticate,
   LoginThrottle,
+  seedAdminFromEnv,
 } from "./localAuth.ts";
 import {
   TenantRuntime,
@@ -55,7 +56,7 @@ const host = (() => {
   return raw;
 })();
 const publicOrigin = (() => {
-  const raw = (process.env.NEXUS_PUBLIC_ORIGIN ?? "").trim();
+  const raw = (process.env.NEXUS_PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL || "").trim();
   if (!raw) return undefined;
   const parsed = new URL(raw);
   if (parsed.protocol !== "https:" || parsed.origin !== raw)
@@ -133,6 +134,9 @@ const sprintFloorsRegistered = registerSprintFloors(registerFloorHandler);
 registerSprintRoutes(app, { q: queryFor, run: runFor });
 app.addHook("onRequest", async (req, rep) => {
   const reqHost = req.headers.host;
+  const pathOnly = req.url.split("?")[0];
+  const isHealth = (req.method === "GET" || req.method === "HEAD") && pathOnly === "/healthz";
+  if (isHealth) return;
   if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
   const allowedHosts = ["127.0.0.1:" + port, "localhost:" + port];
   const allowedOrigins = ["http://" + reqHost];
@@ -147,10 +151,11 @@ app.addHook("onRequest", async (req, rep) => {
       !req.headers["content-type"]?.startsWith("application/json"))
   )
     return rep.code(403).send({ error: "Nur lokaler Zugriff" });
-  const pathOnly = req.url.split("?")[0];
-  const isHealth = (req.method === "GET" || req.method === "HEAD") && pathOnly === "/healthz";
-  if (requireLogin && !isHealth && !req.url.startsWith("/auth/") && !sessions.read(req.headers.cookie))
+  if (requireLogin && !req.url.startsWith("/auth/") && !sessions.read(req.headers.cookie)) {
+    if (req.method === "GET" && pathOnly === "/" && (req.headers.accept ?? "").includes("text/html"))
+      return rep.code(401).type("text/html").send(loginPage(!!auth));
     return rep.code(401).send({ error: "ANMELDUNG_ERFORDERLICH" });
+  }
 });
 app.get("/healthz", async () => ({
   ok: true,
@@ -522,6 +527,41 @@ async function shutdown(signal: string) {
 }
 process.once("SIGTERM", () => void shutdown("SIGTERM"));
 process.once("SIGINT", () => void shutdown("SIGINT"));
+if (!auth && process.env.NEXUS_ADMIN_EMAIL && process.env.NEXUS_ADMIN_PASSWORD) {
+  const seeded = await seedAdminFromEnv(q);
+  if (seeded) console.log("Admin-Konto bereit:", seeded.email);
+}
 console.log(await app.listen({ host, port }));
 if (auth) console.log("Mandantenmodus aktiv: kein globaler Hintergrundlauf");
 else tick();
+function loginPage(oidcEnabled: boolean) {
+  const oidcBlock = oidcEnabled
+    ? `<a class="btn-alt" href="/auth/login">Per OIDC anmelden</a>`
+    : "";
+  return `<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NexusTower OS · Anmeldung</title>
+<style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07090d;color:#eef2f7;font-family:system-ui,-apple-system,sans-serif;padding:16px}
+.card{width:100%;max-width:380px;background:#0e131b;border:1px solid #222b38;border-radius:16px;padding:24px;box-sizing:border-box}
+h1{margin:0 0 6px;font-size:20px}p{margin:0 0 18px;font-size:13px;color:#98a4b5}
+label{display:block;font-size:12px;color:#b8c3d1;margin:12px 0 4px}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #2a3444;background:#080b10;color:#eef2f7;font-size:14px}
+button,.btn-alt{display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:16px;padding:11px;border-radius:10px;border:0;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none}
+button{background:#3b82f6;color:#fff}.btn-alt{background:#18212f;color:#d6e0ec;border:1px solid #2a3444}
+#err{margin-top:12px;font-size:13px;color:#f87171;min-height:18px}
+</style></head><body><main class="card"><h1>NexusTower OS</h1><p>Anmeldung erforderlich, um auf Server und Steuerung zuzugreifen.</p>
+<form id="f"><label for="e">E-Mail</label><input id="e" type="email" autocomplete="username" required>
+<label for="p">Passwort</label><input id="p" type="password" autocomplete="current-password" required>
+<button type="submit">Anmelden</button>${oidcBlock}<div id="err" role="alert"></div></form>
+<script>
+document.getElementById("f").addEventListener("submit",async ev=>{
+  ev.preventDefault();const err=document.getElementById("err");err.textContent="";
+  try{
+    const r=await fetch("/auth/local/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:document.getElementById("e").value,password:document.getElementById("p").value})});
+    if(r.ok){location.replace("/");return;}
+    err.textContent=r.status===429?"Zu viele Fehlversuche. Bitte 15 Minuten warten.":"Anmeldung fehlgeschlagen. Zugangsdaten prüfen.";
+  }catch{err.textContent="Server nicht erreichbar.";}
+});
+</script></main></body></html>`;
+}

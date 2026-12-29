@@ -1,0 +1,46 @@
+# Render Blueprint für NexusTower OS (Free Tier mit *.onrender.com & TLS)
+# Hinweise zu Free-Tier-Grenzen siehe docs/deployment.md#render-free-tier.
+# Keine Secrets in dieser Datei: NEXUS_SESSION_SECRET wird von Render erzeugt,
+# NEXUS_ADMIN_EMAIL / NEXUS_ADMIN_PASSWORD werden beim Deploy privat abgefragt.
+
+services:
+  - type: web
+    name: nexustower
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    maxShutdownDelaySeconds: 15
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXUS_HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "10000"
+      - key: NEXUS_REQUIRE_LOGIN
+        value: "1"
+      - key: NEXUS_SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nexustower-db
+          property: connectionString
+      - key: NEXUS_ADMIN_EMAIL
+        sync: false
+      - key: NEXUS_ADMIN_PASSWORD
+        sync: false
+      - key: ALLOW_FREE_CLOUD
+        value: "0"
+      - key: NEXUS_SWARM_ENABLED
+        value: "0"
+      - key: NEXUS_SMITHY_ENABLED
+        value: "0"
+
+databases:
+  - name: nexustower-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "16"

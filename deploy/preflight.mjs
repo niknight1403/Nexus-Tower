@@ -47,6 +47,15 @@ if (env.NEXUS_PUBLIC_ORIGIN) {
   } catch {
     errors.push("NEXUS_PUBLIC_ORIGIN ist keine gültige URL.");
   }
+} else if (env.RENDER_EXTERNAL_URL) {
+  try {
+    const parsed = new URL(env.RENDER_EXTERNAL_URL.trim());
+    if (parsed.protocol !== "https:" || parsed.origin !== env.RENDER_EXTERNAL_URL.trim()) {
+      errors.push("RENDER_EXTERNAL_URL muss eine reine HTTPS-Origin ohne Pfad/Slash sein.");
+    }
+  } catch {
+    errors.push("RENDER_EXTERNAL_URL ist keine gültige URL.");
+  }
 }
 
 // 5. Mode-specific configuration (never prints secret values)

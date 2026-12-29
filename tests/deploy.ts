@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
+import { request as httpRequest } from "node:http";
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -31,6 +32,35 @@ async function waitForHealth(port: number, timeoutMs = 15000): Promise<Response>
     }
   }
   throw new Error("server did not start in time");
+}
+
+function rawHttp(
+  port: number,
+  path: string,
+  opts: { method?: string; headers?: Record<string, string>; body?: string } = {},
+) {
+  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>(
+    (resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          path,
+          method: opts.method ?? "GET",
+          headers: opts.headers,
+        },
+        (res) => {
+          let body = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk) => (body += chunk));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        },
+      );
+      req.on("error", reject);
+      if (opts.body !== undefined) req.write(opts.body);
+      req.end();
+    },
+  );
 }
 
 test("deploy: /healthz works without login and SIGTERM exits cleanly", async () => {
@@ -169,4 +199,97 @@ test("deploy: .env.example defines placeholders without committed secrets", () =
   }
   assert.equal(/^POSTGRES_PASSWORD=.+$/m.test(raw), false);
   assert.equal(/^NEXUS_SESSION_SECRET=.+$/m.test(raw), false);
+});
+
+test("deploy: RENDER_EXTERNAL_URL, Host-exempt /healthz and built-in login flow work", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexus-deploy-render-"));
+  const port = await freePort();
+  const externalHost = "nexustower-test.onrender.com";
+  const externalOrigin = `https://${externalHost}`;
+  const adminEmail = "render-admin@example.de";
+  const adminPassword = "TestPassword12345!";
+  const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
+    env: {
+      PATH: process.env.PATH,
+      PORT: String(port),
+      DATA_DIR: dir,
+      NEXUS_REQUIRE_LOGIN: "1",
+      NEXUS_SESSION_SECRET: "b".repeat(64),
+      RENDER_EXTERNAL_URL: externalOrigin,
+      NEXUS_ADMIN_EMAIL: adminEmail,
+      NEXUS_ADMIN_PASSWORD: adminPassword,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    const healthRes = await waitForHealth(port);
+    assert.equal(healthRes.status, 200);
+
+    // Internal probe Host must succeed on /healthz, fail on API routes.
+    const probeHealth = await rawHttp(port, "/healthz", {
+      headers: { Host: "10.0.0.5:10000" },
+    });
+    assert.equal(probeHealth.status, 200);
+    const badApiHost = await rawHttp(port, "/api/tower/state", {
+      headers: { Host: "10.0.0.5:10000" },
+    });
+    assert.equal(badApiHost.status, 403);
+
+    // Browser GET / gets OLED login screen (401 HTML), API returns 401 JSON.
+    const loginHtmlRes = await rawHttp(port, "/", {
+      headers: { Host: externalHost, Accept: "text/html" },
+    });
+    assert.equal(loginHtmlRes.status, 401);
+    const loginHtml = loginHtmlRes.body;
+    assert.match(loginHtml, /\/auth\/local\/login/);
+
+    const apiUnauth = await rawHttp(port, "/api/tower/state", {
+      headers: { Host: externalHost },
+    });
+    assert.equal(apiUnauth.status, 401);
+
+    const loginBody = JSON.stringify({ email: adminEmail, password: adminPassword });
+    const loginRes = await rawHttp(port, "/auth/local/login", {
+      method: "POST",
+      headers: {
+        Host: externalHost,
+        Origin: externalOrigin,
+        "Content-Type": "application/json",
+        "Content-Length": String(Buffer.byteLength(loginBody)),
+      },
+      body: loginBody,
+    });
+    assert.equal(loginRes.status, 200);
+    const rawCookie = loginRes.headers["set-cookie"];
+    const setCookie = Array.isArray(rawCookie) ? rawCookie[0] ?? "" : rawCookie ?? "";
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /Secure/i);
+
+    const cookiePair = setCookie.split(";")[0];
+    const stateRes = await rawHttp(port, "/api/tower/state", {
+      headers: { Host: externalHost, Cookie: cookiePair },
+    });
+    assert.equal(stateRes.status, 200);
+
+    const exited = new Promise<number | null>((resolve) => {
+      child.once("exit", (code) => resolve(code));
+    });
+    child.kill("SIGTERM");
+    assert.equal(await exited, 0);
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("deploy: render.yaml uses free plan, /healthz, generated secret and no hardcoded credentials", () => {
+  const raw = readFileSync("render.yaml", "utf8");
+  assert.equal(/\t/.test(raw), false);
+  assert.match(raw, /runtime:\s*docker/);
+  assert.match(raw, /plan:\s*free/);
+  assert.match(raw, /healthCheckPath:\s*\/healthz/);
+  assert.match(raw, /generateValue:\s*true/);
+  assert.match(raw, /postgresMajorVersion:\s*"16"/);
+  assert.match(raw, /key:\s*NEXUS_ADMIN_PASSWORD[\s\S]*?sync:\s*false/);
+  assert.doesNotMatch(raw, /password\s*:/i);
 });
