@@ -1,3 +1,4 @@
+import {localGuide} from "../../api/src/knowledge.ts";
 import React, { useState, useEffect } from "react";
 import { fresh, understand } from "./context.ts";
 import { generatePolicy } from "../../../tests/projects/dateiagent/plugin.ts";
@@ -20,7 +21,7 @@ export function Studio({
     [busy, lock] = useState(false),
     [code, source] = useState(""),
     [mesh, open] = useState(false),
-    [caps, status] = useState<Record<string, boolean>>({}),
+    [caps, status] = useState<{server?:boolean;mesh?:boolean;smithy?:boolean;localModel?:string}>({}),
     [goal, plan] = useState("");
   const [ctx, remember] = useState(fresh),
     [prompt, edit] = useState("");
@@ -98,7 +99,7 @@ export function Studio({
     }
     if (result.question && offline)
       add(
-        "Für freie Antworten ist das lokale Sprachmodell auf dem Server erforderlich.",
+        localGuide(result.prompt) ?? "Für freie Antworten ist das lokale Sprachmodell auf dem Server erforderlich.",
       );
     for (const k of steps)
       try {
@@ -186,7 +187,11 @@ export function Studio({
         {offline ? "lokal" : caps.server ? "Server verbunden" : "Server prüfen"}{" "}
         · {caps.smithy ? "Schmiede konfiguriert" : "Schmiede inaktiv"} ·{" "}
         {caps.mesh ? "Mesh konfiguriert" : "Mesh inaktiv"}
+        {!offline && (" · " + (caps.localModel ? "Ollama · "+caps.localModel : "Lokales Handbuch · kein Modell erkannt"))}
       </p>
+      {offline && <details><summary>Server per USB verbinden</summary>
+        <p>Auf dem Entwicklungsrechner im Projektordner nach npm ci und npm run build mit einem autorisierten Android-Gerät <code>npm run android:connect</code> starten. Das Studio öffnet sich in einer neuen Sitzung. Entwürfe vorher sichern.</p>
+      </details>}
       <input
         aria-label="Studio Repository"
         value={repo}

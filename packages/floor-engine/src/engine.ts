@@ -147,7 +147,7 @@ export async function step(
   const name = r.githubUrl.split("/").pop()!.trim();
   const plan = r.decision?.rationale;
   try {
-    if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content.files); } else if (!executableFloors.has(i)) {
+    if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content); } else if (!executableFloors.has(i)) {
       r.queue = [];
       out = { blocked: true, message: "Etage nicht implementiert; kein Worker ausgeführt." };
     } else if (r.demo && (i === 9 || i === 10)) {

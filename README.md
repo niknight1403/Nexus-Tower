@@ -1,6 +1,6 @@
-# NexusTower OS · 0.5.0 Preview
+# NexusTower OS · 0.5.1 Preview
 
-Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-050.md).
+Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-051.md).
 
 ## Direkt ausprobieren
 
@@ -78,4 +78,4 @@ Der Checkpoint enthält die nächste Etage, die Entwürfe und die Prüfergebniss
 
 Siehe [Hinweise zur Preview](releases/NOTES.md). Für den eigenen Build nach dem Web-Build unter Linux mit JDK 17 oder 21, zip und Android SDK 35 (Build Tools 35.0.0) die Variablen ANDROID_HOME, KEYSTORE und PASSFILE setzen. KEYSTORE verweist auf einen privaten Einzelschlüssel-Keystore, PASSFILE auf eine geschützte Datei mit dem Passwort. Beide außerhalb des Projekts aufbewahren. Anschließend `bash apps/android/build.sh` ausführen. Alternativ ist der Eclipse-Compiler über ECJ als JAR wählbar.
 
-Die APK enthält das eigenständige Web-Bundle. Android lädt es über einen internen HTTPS-Ursprung, sperrt fremde Navigation und erlaubt als Netzabruf ausschließlich die öffentliche Repository-API. Die Schnellprüfung sendet keine Tokens. GitHub-Limits oder unvollständige Bäume ergeben eine Fehlermeldung. Die Serverversion läuft weiterhin über npm start.
+Die aktuelle APK unterstützt zusätzlich den USB-Servermodus über npm run android:connect und öffentliche Wikipedia-Recherche. Einrichtung und Grenzen stehen in den aktuellen Release-Hinweisen.

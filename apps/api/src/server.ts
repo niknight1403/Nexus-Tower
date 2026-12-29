@@ -1,4 +1,6 @@
-import {Router} from "../../../packages/llm-router/src/router.ts";
+import {allowDevice} from "./device.ts";
+import {studioAnswer} from "./studioAnswer.ts";
+import {Router,discoverLocal} from "../../../packages/llm-router/src/router.ts";
 import { executeSwarm, runSmithy, IntegrationError } from "./swarm.ts";
 import { repairLimit } from "../../../packages/floor-engine/src/loop.ts";
 import Fastify from "fastify";
@@ -31,6 +33,7 @@ async function commit(r: Run) {
 }
 app.addHook("onRequest", async (req, rep) => {
   const host = req.headers.host;
+  if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
   if (
     !["127.0.0.1:" + port, "localhost:" + port].includes(host ?? "") ||
     (req.headers.origin && req.headers.origin !== "http://" + host) ||
@@ -43,13 +46,14 @@ app.get("/", async (_, rep) =>
   rep.type("text/html").send(readFileSync("dist/index.html")),
 );
 const studioRouter=new Router();
+void discoverLocal();
 app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  const prompt=req.body?.prompt;
  if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3500)return rep.code(400).send({error:"Ungültiger Prompt"});
- try{return await studioRouter.complete(prompt,true)}
+ try{return await studioAnswer(prompt, studioRouter, active)}
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
-app.get(root+"capabilities",async()=>({server:true,smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY}));
+app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY}));
 app.get(root + "state", async () => active ?? null);
 app.post(root + "revenue", async (req, rep) => {
   try {

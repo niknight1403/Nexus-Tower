@@ -259,7 +259,7 @@ function App() {
         </h1>
         <small className="ml-auto">
           {offline
-            ? "v0.5.0-preview · LOKAL"
+            ? "v0.5.1-preview · LOKAL"
             : online
               ? "● API VERBUNDEN"
               : "○ VERBINDE"}
@@ -457,7 +457,7 @@ function App() {
                     )}
                   </span>
                   <span className={`worker-state${availableWorkers.has(x.floorId) ? " available" : " unavailable"}`}>
-                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : "Pfadprüfung"}
+                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : offline ? "Pfadprüfung" : "Inhaltsprüfung"}
                   </span>
                 </button>
               );
@@ -502,11 +502,11 @@ function App() {
                   <p className={`worker-note${availableWorkers.has(id) ? " available" : " unavailable"}`}>
                     {availableWorkers.has(id)
                       ? "Für diese Etage ist im MVP ein Worker vorhanden."
-                      : "Lesende Pfadprüfung · Projekt zuerst in der GitHub-Lobby prüfen."}
+                      : "Server prüft Inhalte statisch · Schnellprüfung nutzt nur Pfade."}
                   </p>
                 </section>
                 <Research key={id} id={id} offline={offline}/>
-                {signals[id] && <pre>{JSON.stringify(audit(id,offline?paths:r?.artifacts.find(a=>a.sourceFloorId===0)?.content.files),null,2)}</pre>}
+                {signals[id] && <pre>{JSON.stringify(audit(id,offline?paths:r?.artifacts.find(a=>a.sourceFloorId===0)?.content),null,2)}</pre>}
                 {id === 5 && <SwarmPanel offline={offline} />}
                 {id === 50 && (
                   <section>

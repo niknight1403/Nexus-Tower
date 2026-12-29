@@ -197,7 +197,7 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
   return async function worker(r: Run, i: number): Promise<Output> {
     if ([0, 3, 9, 10].includes(i))
       return checkout(r, i, dependencies, router);
-    if (signals[i]) return audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content.files);
+    if (signals[i]) return audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content);
     const m = r.artifacts[0].content;
     if (i === 2)
       return {

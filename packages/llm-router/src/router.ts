@@ -39,7 +39,7 @@ export class Router {
       [
         "ollama",
         "http://127.0.0.1:11434/api/chat",
-        env.OLLAMA_MODEL || "qwen2.5-coder:7b",
+        env.OLLAMA_MODEL || discovered || "qwen2.5-coder:7b",
         "",
       ],
     ];
@@ -119,4 +119,28 @@ export class Router {
     }
     throw Error("Keine Modellroute verfügbar");
   }
+}
+
+// Discover local installations only. Explicit model choices always take precedence.
+export function chooseLocal(names: string[],configured?:string) {
+ const usable=names.filter(name=>/^[\w./:-]{1,140}$/.test(name)&&!/(embed|rerank|bert|clip)/i.test(name));
+ if(configured)return usable.find(n=>n===configured||n===configured+":latest");
+ return usable.find(n=>n==="qwen2.5-coder:7b") ??
+ usable.find(n=>/coder/i.test(n)) ?? usable[0];
+}
+let discovered:string|undefined;
+let pending:Promise<string|undefined>|undefined;
+export async function discoverLocal(){
+ if(pending)return pending;
+ pending=(async()=>{
+   try {
+    const res=await fetch("http://127.0.0.1:11434/api/tags",{redirect:"error",signal:AbortSignal.timeout(1600)});
+    if(!res.ok)throw Error();
+    const data=await readResponse(res);
+    const names=data.models.map((m:{name?:unknown})=>m?.name).filter((n:unknown)=>typeof n==="string");
+    discovered=chooseLocal(names,env.OLLAMA_MODEL);
+   }catch{discovered=undefined}
+   return discovered;
+ })();
+ try{return await pending}finally{pending=undefined}
 }

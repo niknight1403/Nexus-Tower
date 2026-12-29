@@ -3,15 +3,23 @@ import pathlib
 import re
 import subprocess
 import sys
+sys.dont_write_bytecode = True
+from content_checks import ContentChecks
 
 root = pathlib.Path(sys.argv[1]).resolve()
 files = subprocess.check_output(["git", "ls-files", "-z"], cwd=root).decode().split("\0")[:-1]
 deps, keys, markers = set(), set(), []
 invalid_manifests = 0
 has_tests = False
+checks = ContentChecks()
 for name in files:
     path = root / name
-    if not path.resolve().is_relative_to(root) or path.is_symlink() or not path.is_file() or path.stat().st_size > 250000:
+    try:
+        # Reject symlinks before resolving paths, including symlink cycles.
+        if path.is_symlink() or not path.is_file() or path.resolve() != path or path.stat().st_size > 250000:
+            continue
+        checks.inspect(name, path)
+    except (OSError, RuntimeError):
         continue
     # A filename alone, e.g. a broken symlink, must not qualify as a test.
     if path.suffix in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".py") and re.search(r"(^|[./_])(spec|tests?)[./_]", name):
@@ -26,7 +34,7 @@ for name in files:
                 raise ValueError("dependencies are not an object")
             for value in sections:
                 deps.update(value)
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             invalid_manifests += 1
     if path.name in (".env.example", ".env.template", ".env.sample"):
         keys.update(re.findall(r"^([A-Za-z_]\w*)=", path.read_text(errors="ignore"), re.M))
@@ -35,7 +43,7 @@ for name in files:
     ):
         markers.append(name)
 print(json.dumps(dict(
-    files=files, dependencies=sorted(deps), envKeys=sorted(keys), markers=markers,
+    contentChecks=checks.report(), files=files, dependencies=sorted(deps), envKeys=sorted(keys), markers=markers,
     tests=has_tests, ci=any(s.startswith(".github/workflows/") for s in files),
     invalidManifests=invalid_manifests,
 )))
