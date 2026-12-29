@@ -214,13 +214,6 @@ export function FloorZoomView({
               <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.95" />
               <stop offset="100%" stopColor={accent} stopOpacity="0.95" />
             </linearGradient>
-            <filter id="agDioramaGlow" x="-40%" y="-40%" width="180%" height="180%">
-              <feGaussianBlur stdDeviation="4.5" result="b" />
-              <feMerge>
-                <feMergeNode in="b" />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
           </defs>
 
           {/* Radial ambient aurora behind open floor */}
@@ -270,8 +263,16 @@ export function FloorZoomView({
             points="44,186 200,276 356,186"
             fill="none"
             stroke={accent}
+            strokeWidth="8.5"
+            strokeOpacity="0.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <polyline
+            points="44,186 200,276 356,186"
+            fill="none"
+            stroke={accent}
             strokeWidth="2.8"
-            filter="url(#agDioramaGlow)"
           />
 
           {/* Reflective isometric open floor deck */}
@@ -346,7 +347,8 @@ export function FloorZoomView({
               </g>
 
               {/* Floating holographic icon above desk */}
-              <g transform="translate(0, -40)" filter="url(#agDioramaGlow)">
+              <g transform="translate(0, -40)">
+                <circle cx="0" cy="0" r="16" fill={s.color} fillOpacity="0.16" />
                 <StationIcon kind={s.icon} color={s.color} />
               </g>
 

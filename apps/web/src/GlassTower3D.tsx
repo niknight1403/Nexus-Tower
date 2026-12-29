@@ -110,13 +110,6 @@ export function GlassTower3D({
             <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.18" />
             <stop offset="100%" stopColor="#a78bfa" stopOpacity="0" />
           </linearGradient>
-          <filter id="agGlowSoft" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="5" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
         {/* Subtle vertical light beam from crown */}
@@ -207,13 +200,23 @@ export function GlassTower3D({
               <line x1={cx + tier.w * 0.5} y1={topY + dy * 0.5} x2={cx + tier.w * 0.5} y2={botY + dy * 0.5} stroke="rgba(186,230,253,0.16)" strokeWidth="0.7" />
 
               {/* Luminous LED edge strip */}
+              {(isSelected || tier.id === 50 || tier.id === 46) && (
+                <polyline
+                  points={frontBand}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={6}
+                  strokeOpacity={0.22}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              )}
               <polyline
                 points={frontBand}
                 fill="none"
                 stroke={color}
                 strokeWidth={isSelected || st === "RUNNING" || tier.id === 46 ? 2.1 : 1.15}
                 strokeOpacity={isSelected ? 1 : 0.82}
-                filter={isSelected || tier.id === 50 || tier.id === 46 ? "url(#agGlowSoft)" : undefined}
               />
 
               {/* Entrance glass glow on lobby E */}
@@ -246,14 +249,22 @@ export function GlassTower3D({
         <path
           d="M 86 244 A 94 26 0 0 0 274 244"
           stroke="url(#agRingGrad)"
+          strokeWidth="8"
+          strokeOpacity="0.22"
+          strokeLinecap="round"
+          className="ag-orbit-ring"
+        />
+        <path
+          d="M 86 244 A 94 26 0 0 0 274 244"
+          stroke="url(#agRingGrad)"
           strokeWidth="2.8"
-          filter="url(#agGlowSoft)"
           className="ag-orbit-ring"
         />
         <ellipse cx="180" cy="244" rx="102" ry="30" stroke="rgba(45, 212, 191, 0.25)" strokeWidth="1" strokeDasharray="8 14" />
 
         {/* Subtle glowing beacon atop F50 */}
-        <circle cx="180" cy="70" r="3.2" fill="#e9d5ff" filter="url(#agGlowSoft)" />
+        <circle cx="180" cy="70" r="8.5" fill="#c4b5fd" fillOpacity="0.24" />
+        <circle cx="180" cy="70" r="3.2" fill="#e9d5ff" />
         <line x1="180" y1="70" x2="180" y2="80" stroke="#c4b5fd" strokeWidth="1.2" />
       </svg>
 

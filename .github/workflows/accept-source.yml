@@ -146,6 +146,7 @@ jobs:
               adb shell uiautomator dump /sdcard/view.xml || true
               adb exec-out cat /sdcard/view.xml > /tmp/view.xml || true
               if grep -q Entwicklungsstudio /tmp/view.xml; then break; fi
+              if [ "$retry" -ge 3 ]; then adb shell input swipe 540 1900 540 600 300 || true; fi
               sleep 2
             done
             python3 - <<'PY'
@@ -155,6 +156,14 @@ jobs:
           print([labels(n)[:90] for n in nodes][:40])
           el=next(n for n in nodes if "Entwicklungsstudio" in labels(n))
           x,y,r,b=map(int,re.findall(r'\d+',el.get('bounds')))
+          if b > 2250 or y < 120:
+              subprocess.run(['adb','shell','input','swipe','540','1900','540','600','300'],check=True)
+              subprocess.run(['adb','shell','uiautomator','dump','/sdcard/view.xml'],check=True)
+              data=subprocess.check_output(['adb','exec-out','cat','/sdcard/view.xml'])
+              open('/tmp/view.xml','wb').write(data)
+              nodes=list(ET.parse('/tmp/view.xml').iter('node'))
+              el=next(n for n in nodes if "Entwicklungsstudio" in labels(n))
+              x,y,r,b=map(int,re.findall(r'\d+',el.get('bounds')))
           subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
           PY
             sleep 2
