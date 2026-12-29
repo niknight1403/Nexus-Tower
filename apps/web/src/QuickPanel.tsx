@@ -46,7 +46,7 @@ export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
         {busy ? "Dateibaum laden …" : "Schnellprüfung starten ↗"}
       </button>
       <p className="mt-2">
-        Öffentliche Projekte · GitHub-Dateinamen, Projektinfos und letzter Workflow-Lauf.
+        Öffentliche Projekte · GitHub-Dateinamen, Projektinfos und Workflow zum exakten Commit.
         Keine Tokens, keine Änderungen. KI-Patches und Tests benötigen die Serverversion.
       </p>
       <div role="status">
@@ -56,7 +56,7 @@ export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
             <h4>
               {report.repo} · {report.files} Dateien
             </h4>
-            <small>Git-Baum {report.sha}</small>
+            <small>Commit {report.sha} · Baum {report.treeSha.slice(0, 8)}</small>
             {report.metadata ? (
               <div className="mt-2">
                 <p>Standard-Branch: {report.metadata.defaultBranch ?? "unbekannt"} · Sprache: {report.metadata.language ?? "nicht angegeben"}</p>
@@ -65,9 +65,9 @@ export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
               </div>
             ) : <p>Projektinfos nicht verfügbar.</p>}
             <p className="mt-2">
-              Letzter GitHub-Actions-Lauf: {report.workflow.state === "available"
+              CI zum geprüften Commit: {report.workflow.state === "available"
                 ? `${report.workflow.status}${report.workflow.conclusion ? ` · ${report.workflow.conclusion}` : ""}${report.workflow.branch ? ` · ${report.workflow.branch}` : ""}`
-                : report.workflow.state === "empty" ? "kein Lauf gefunden" : "nicht verfügbar"}.
+                : report.workflow.state === "empty" ? "kein passender Lauf gefunden" : "nicht verfügbar"}.
             </p>
             {report.checks.map((c) => (
               <details className="mt-2" key={c.label}>

@@ -120,7 +120,7 @@ export function Studio({
           add(
             r.repo +
               " · " +
-              r.sha +
+              "Commit " + r.sha +
               " · " +
               r.files +
               " Dateien · " +

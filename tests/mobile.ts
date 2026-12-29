@@ -22,11 +22,10 @@ test("Mobile Prüfung erkennt Projektdateien", () => {
 });
 test("GitHub-URL und unvollständiger Baum", async (t) => {
   t.mock.method(globalThis, "fetch", async (url: string) => {
-    assert.equal(
-      url,
-      "https://api.github.com/repos/a/b/git/trees/HEAD?recursive=1",
-    );
-    return Response.json({ truncated: true, tree: [], sha: "123" });
+    if(url.endsWith('/repos/a/b'))return Response.json({default_branch:'main',archived:false});
+    if(url.endsWith('/commits/main'))return Response.json({sha:'a'.repeat(40),commit:{tree:{sha:'b'.repeat(40)}}});
+    assert.equal(url, "https://api.github.com/repos/a/b/git/trees/"+'b'.repeat(40)+"?recursive=1");
+    return Response.json({ truncated: true, tree: [], sha: 'b'.repeat(40) });
   });
   await assert.rejects(
     quickCheck("https://github.com/a/b.git"),
