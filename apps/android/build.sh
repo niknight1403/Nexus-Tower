@@ -16,8 +16,18 @@ if [[ -n ${ECJ:-} ]]; then compiler=(java -jar "$ECJ"); fi
 "$bt/d8" --min-api 26 --lib "$platform" --output "$tmp/dex" "$tmp"/classes/de/niknight/nexustower/*.class
 zip -qj "$tmp/app.apk" "$tmp/dex/classes.dex"
 "$bt/zipalign" -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
-out=releases/NexusTower-0.5.1-preview.apk
+# CI builds candidate bytes in a private temporary directory and never overwrites
+# the published preview or its checksum. The historical default stays compatible.
+out=${NEXUS_APK_OUTPUT:-releases/NexusTower-0.5.1-preview.apk}
+if [[ -n ${NEXUS_APK_OUTPUT:-} ]]; then
+  [[ "$out" = /* && "$out" == *.apk && ! -e "$out" ]] || { echo 'NEXUS_APK_OUTPUT must be an unused absolute APK path' >&2; exit 2; }
+  [[ -d $(dirname "$out") ]] || { echo 'Output directory missing' >&2; exit 2; }
+fi
 "$bt/apksigner" sign --v4-signing-enabled false --ks "$KEYSTORE" --ks-pass "file:$PASSFILE" --out "$out" "$tmp/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$out"
 "$bt/zipalign" -c 4 "$out"
-(cd releases && sha256sum NexusTower-0.5.1-preview.apk > SHA256SUMS-051)
+if [[ -z ${NEXUS_APK_OUTPUT:-} ]]; then
+  (cd releases && sha256sum NexusTower-0.5.1-preview.apk > SHA256SUMS-051)
+else
+  sha256sum "$out"
+fi
