@@ -28,5 +28,5 @@
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3"
   },
-  "version": "0.6.1-rc.1"
+  "version": "0.6.1"
 }

@@ -117,18 +117,18 @@ jobs:
           test -n "$old_before"
           adb install "$RUNNER_TEMP/NexusTower-ci.apk"
           adb shell pm path de.niknight.nexustower.preview | grep '^package:'
-          adb shell pm path de.niknight.nexustower.rc061 | grep '^package:'
+          adb shell pm path de.niknight.nexustower.rel061 | grep '^package:'
           test "$old_before" = "$(adb shell dumpsys package de.niknight.nexustower.preview | grep -E 'versionCode=|versionName=')"
-          echo 'PASS 0.5.1 and 0.6.1 RC are coinstalled with unchanged old version.'
+          echo 'PASS 0.5.1 and 0.6.1 are coinstalled with unchanged old version.'
           for pass in 1 2; do
-            adb shell am force-stop de.niknight.nexustower.rc061
-            adb shell am start -W -n de.niknight.nexustower.rc061/de.niknight.nexustower.MainActivity
+            adb shell am force-stop de.niknight.nexustower.rel061
+            adb shell am start -W -n de.niknight.nexustower.rel061/de.niknight.nexustower.MainActivity
             # A fixed 8s delay caused an actual false-negative immediately after
             # a successful cold launch. Wait for observed exact app focus, not time.
             focused=0
             for retry in {1..20}; do
               focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
-              if [[ "$focus" == *'de.niknight.nexustower.rc061/de.niknight.nexustower.MainActivity'* ]]; then
+              if [[ "$focus" == *'de.niknight.nexustower.rel061/de.niknight.nexustower.MainActivity'* ]]; then
                 focused=1; printf '%s\n' "$focus"; break
               fi
               sleep 2
@@ -137,10 +137,10 @@ jobs:
               echo 'Exact candidate focus not observed after 40 seconds'
               adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
               adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
-              adb shell pidof de.niknight.nexustower.rc061 || true
+              adb shell pidof de.niknight.nexustower.rel061 || true
               exit 1
             fi
-            adb shell pidof de.niknight.nexustower.rc061
+            adb shell pidof de.niknight.nexustower.rel061
             for retry in {1..10}; do
               adb shell rm -f /sdcard/view.xml
               adb shell uiautomator dump /sdcard/view.xml || true
@@ -166,7 +166,7 @@ jobs:
               sleep 2
             done
             grep -q 'Integrator' /tmp/open.xml
-            adb shell pidof de.niknight.nexustower.rc061
+            adb shell pidof de.niknight.nexustower.rel061
             echo "Android launch and studio pass $pass"
           done
 
@@ -192,7 +192,7 @@ jobs:
             sleep 1
           done
           if curl -s -o /dev/null --max-time 1 http://127.0.0.1:4331/api/tower/state; then exit 1; fi
-          adb shell am force-stop de.niknight.nexustower.rc061
+          adb shell am force-stop de.niknight.nexustower.rel061
           node apps/android/connect.mjs > /tmp/usb2.log 2>&1 &
           usb=$!
           connected=0
@@ -208,11 +208,11 @@ jobs:
           kill -TERM "$usb"
           echo "USB session renewed"
           mkdir -p "$RUNNER_TEMP/candidate"
-          cp "$RUNNER_TEMP/NexusTower-ci.apk" "$RUNNER_TEMP/candidate/NexusTower-0.6.1-rc.1.apk"
+          cp "$RUNNER_TEMP/NexusTower-ci.apk" "$RUNNER_TEMP/candidate/NexusTower-0.6.1.apk"
           cp dist/NexusTower.html "$RUNNER_TEMP/candidate/"
           cd "$RUNNER_TEMP/candidate"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging NexusTower-0.6.1-rc.1.apk > manifest.txt
-          grep -F "package: name='de.niknight.nexustower.rc061' versionCode='8' versionName='0.6.1-rc.1'" manifest.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging NexusTower-0.6.1.apk > manifest.txt
+          grep -F "package: name='de.niknight.nexustower.rel061' versionCode='9' versionName='0.6.1'" manifest.txt
           sha256sum *.apk *.html > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > source.txt
       - uses: actions/upload-artifact@v4

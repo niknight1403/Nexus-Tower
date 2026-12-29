@@ -290,6 +290,15 @@ test("deploy: render.yaml uses free plan, /healthz, generated secret and no hard
   assert.match(raw, /healthCheckPath:\s*\/healthz/);
   assert.match(raw, /generateValue:\s*true/);
   assert.match(raw, /postgresMajorVersion:\s*"16"/);
+  assert.match(raw, /ipAllowList:\s*\[\]/);
+  assert.doesNotMatch(raw, /maxShutdownDelaySeconds/);
   assert.match(raw, /key:\s*NEXUS_ADMIN_PASSWORD[\s\S]*?sync:\s*false/);
   assert.doesNotMatch(raw, /password\s*:/i);
+});
+
+test("deploy: .dockerignore keeps tests/projects/dateiagent/plugin.ts in build context", () => {
+  const raw = readFileSync(".dockerignore", "utf8");
+  assert.match(raw, /^!tests\/projects\/dateiagent\/plugin\.ts$/m);
+  assert.match(raw, /^!tests\/projects\/$/m);
+  assert.match(raw, /^!tests\/projects\/dateiagent\/$/m);
 });

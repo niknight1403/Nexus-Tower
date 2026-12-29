@@ -1,4 +1,4 @@
-# Deployment-Leitfaden · NexusTower OS (`0.6.1-rc.1`)
+# Deployment-Leitfaden · NexusTower OS (`0.6.1`)
 
 Dieser Leitfaden fasst alle vorbereiteten Wege für den Betrieb zusammen. Geheimnisse, Zertifikate, Keystores und Ziel-Serverdaten gehören niemals in das Repository.
 
@@ -72,11 +72,12 @@ Bei Betrieb hinter HTTPS muss `NEXUS_PUBLIC_ORIGIN=https://<deine-domain>` geset
 
 ## 6. Render (kostenloser Tarif mit `*.onrender.com` & TLS)
 
-Im Repo-Root liegt ein fertiger Blueprint ([`render.yaml`](../render.yaml)) für einen kostenlosen Webservice (`runtime: docker`, `plan: free`, Region `frankfurt`) mit verwaltetem TLS unter `https://<service>.onrender.com`, Healthcheck auf `/healthz` und einer kostenlosen PostgreSQL-16-Datenbank (`nexustower-db`, unterstützt `pgvector`).
+Im Repo-Root liegt ein fertiger Blueprint ([`render.yaml`](../render.yaml)) für einen kostenlosen Webservice (`runtime: docker`, `plan: free`, Region `frankfurt`) mit verwaltetem TLS unter `https://<service>.onrender.com`, Healthcheck auf `/healthz` und einer kostenlosen PostgreSQL-16-Datenbank (`nexustower-db`, unterstützt `pgvector`, `ipAllowList: []` für rein internen Zugriff aus dem Render-Netzwerk). Die aktive Instanz läuft unter `https://nexustower-m6tf.onrender.com`.
 
 - `RENDER_EXTERNAL_URL` wird vom Server automatisch als `https://`-Origin für Host-, Origin- und `Secure`-Cookie-Prüfung übernommen, wenn `NEXUS_PUBLIC_ORIGIN` leer ist.
 - `NEXUS_SESSION_SECRET` erzeugt Render automatisch (`generateValue: true`). `NEXUS_ADMIN_EMAIL` und `NEXUS_ADMIN_PASSWORD` (mind. 12 Zeichen) werden beim ersten Deploy privat abgefragt (`sync: false`, nicht im Repo) und beim Serverstart idempotent über `seedAdminFromEnv()` angelegt.
 - Bei `NEXUS_REQUIRE_LOGIN=1` liefert `GET /` (HTML) eine eingebaute Anmeldeseite (`401`), während alle `/api/tower/*`-Endpunkte strikt mit JSON-`401` geschützt bleiben.
+- `maxShutdownDelaySeconds` wird im Render-Free-Tarif nicht unterstützt und ist daher in `render.yaml` bewusst nicht gesetzt.
 
 ### Wichtige Free-Tier-Grenzen bei Render
 
