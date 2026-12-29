@@ -2,7 +2,12 @@
 .github
 node_modules
 tower-data
-tests
+tests/*
+!tests/projects/
+tests/projects/*
+!tests/projects/dateiagent/
+tests/projects/dateiagent/*
+!tests/projects/dateiagent/plugin.ts
 releases/*.apk
 releases/SHA256SUMS*
 deploy
