@@ -230,3 +230,15 @@ summary {
     height: 60dvh;
   }
 }
+section {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 420px) {
+  header small {
+    font-size: 9px;
+    letter-spacing: 0;
+  }
+  header h1 {
+    font-size: 16px;
+  }
+}

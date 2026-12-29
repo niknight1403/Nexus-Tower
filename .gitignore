@@ -2,3 +2,7 @@ node_modules/
 tower-data/
 .env
 *.log
+*.jks
+*.keystore
+*.p12
+*.idsig

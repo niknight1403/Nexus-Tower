@@ -1,3 +1,4 @@
+import { QuickPanel } from "./QuickPanel.tsx";
 import React, { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -124,7 +125,7 @@ function App() {
         </h1>
         <small className="ml-auto">
           {offline
-            ? "◈ OFFLINE-DEMO"
+            ? "v0.4.0 · LOKAL"
             : online
               ? "● API VERBUNDEN"
               : "○ VERBINDE"}
@@ -133,7 +134,7 @@ function App() {
       <section className="hero my-5">
         <div>
           <small>
-            CONTROL CENTER　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
+            NEXUS 0.4　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
           </small>
           <h2>{r?.githubUrl.split("/").pop() || "Agenten-Tower"}</h2>
           <p>
@@ -162,6 +163,7 @@ function App() {
           })}
         </svg>
       </section>
+      {offline && <QuickPanel />}
       {!offline && (
         <details className="mb-3">
           <summary>AI Engineering · Entwicklungsauftrag</summary>

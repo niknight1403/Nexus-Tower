@@ -1,0 +1,43 @@
+name: NexusTower Android 0.4.0
+on:
+  push:
+    branches: [main]
+    paths: ['releases/NexusTower-0.4.0.apk']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          npm run build
+          git diff --exit-code -- dist
+          cd releases
+          sha256sum -c SHA256SUMS
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose NexusTower-0.4.0.apk
+          unzip -p NexusTower-0.4.0.apk assets/index.html | cmp - ../dist/NexusTower.html
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.4.0 releases/NexusTower-0.4.0.apk releases/SHA256SUMS dist/NexusTower.html --target "$GITHUB_SHA" --prerelease --title "NexusTower OS 0.4.0 · Android Preview" --notes-file releases/NOTES.md

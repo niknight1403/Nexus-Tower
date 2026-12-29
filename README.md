@@ -1,8 +1,8 @@
-# NexusTower OS · MVP 0.3
+# NexusTower OS · MVP 0.4.0
 
 ## Direkt ausprobieren
 
-Öffne dist/NexusTower.html in einem aktuellen Browser mit JavaScript. Starte die Demo. Entscheide über beide Hypothesen und genehmige anschließend F50. Ein zweiter Lauf mit Autopilot delegiert automatisch. F46 sperrt jede Veröffentlichung. Die Offline-Datei enthält React und alle Stile, nutzt Beispieldaten, speichert keine Eingaben und sendet nichts.
+Öffne dist/NexusTower.html in einem aktuellen Browser mit JavaScript. Starte die Demo. Entscheide über beide Hypothesen und genehmige anschließend F50. Ein zweiter Lauf mit Autopilot delegiert automatisch. F46 sperrt jede Veröffentlichung. Die Demo nutzt Beispieldaten. Die separate Schnellprüfung sendet erst auf Knopfdruck den öffentlichen Projektpfad an die GitHub-API.
 
 ## Lokaler Server
 
@@ -67,3 +67,9 @@ Unter AI Engineering vor dem Start 0 bis 3 Korrekturen wählen. Die API akzeptie
 F09 prüft jeden neuen Entwurf gegen denselben Commit. Bei erkennbaren Testfehlern bekommt F10 die Fehlerkategorie, falls verfügbar die Quellposition und bis zu 3.000 Zeichen des letzten Patches. Der Worker gibt keine freien Testlogs an das Modell weiter. Jede Korrektur ersetzt den Entwurf vollständig auf Basis des ursprünglichen Codes.
 
 Der Checkpoint enthält die nächste Etage, die Entwürfe und die Prüfergebnisse. Bei identischen Diffs, fehlender Testumgebung, unklarem Fehler, geändertem Commit oder erschöpftem Budget endet die Korrektur. Die übrige Analyse läuft weiter. Die Fehlereinordnung ist heuristisch. Ein erfolgreicher npm-Prozess ist kein Nachweis der Testabdeckung. F46 bleibt unabhängig gesperrt. Die Versionshistorie mit Downloads ist im Server-Dashboard während des aktuellen Laufs sichtbar.
+
+## Android 0.4.0
+
+Siehe [Hinweise zur Preview](releases/NOTES.md). Für den eigenen Build nach dem Web-Build unter Linux mit JDK 17 oder 21, zip und Android SDK 35 (Build Tools 35.0.0) die Variablen ANDROID_HOME, KEYSTORE und PASSFILE setzen. KEYSTORE verweist auf einen privaten Einzelschlüssel-Keystore, PASSFILE auf eine geschützte Datei mit dem Passwort. Beide außerhalb des Projekts aufbewahren. Anschließend `bash apps/android/build.sh` ausführen. Alternativ ist der Eclipse-Compiler über ECJ als JAR wählbar.
+
+Die APK enthält das eigenständige Web-Bundle. Android lädt es über einen internen HTTPS-Ursprung, sperrt fremde Navigation und erlaubt als Netzabruf ausschließlich die öffentliche Repository-API. Die Schnellprüfung sendet keine Tokens. GitHub-Limits oder unvollständige Bäume ergeben eine Fehlermeldung. Die Serverversion läuft weiterhin über npm start.

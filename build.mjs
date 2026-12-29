@@ -6,13 +6,14 @@ const css = execFileSync("node_modules/.bin/tailwindcss", [
   "-i",
   "apps/web/src/style.css",
   "--content",
-  "apps/web/src/main.tsx",
+  "apps/web/src/*.tsx",
   "--minify",
 ]);
 const js = (
   await build({
     entryPoints: ["apps/web/src/main.tsx"],
     bundle: true,
+    target: "chrome104",
     minify: true,
     write: false,
   })
