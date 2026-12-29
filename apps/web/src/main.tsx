@@ -11,14 +11,73 @@ import {
 } from "../../../packages/floor-engine/src/engine.ts";
 const offline = document.documentElement.hasAttribute("data-offline");
 const base = "/api/tower/";
-const labels = {
-  IDLE: "Bereit",
+const labels: Record<string, string> = {
+  IDLE: "Ausstehend",
   RUNNING: "Aktiv",
-  SUCCESS: "Erledigt",
+  SUCCESS: "Abgeschlossen",
   BLOCKED: "Blockiert",
   FAILED: "Fehler",
   QUEUED: "Wartet",
+  PENDING: "Freigabe erforderlich",
+  APPROVED: "Freigegeben",
+  REJECTED: "Abgelehnt",
 };
+const availableWorkers = new Set([0, 1, 2, 3, 4, 5, 9, 10, 23, 31, 38, 46, 49, 50]);
+const capabilityNames: Record<string, string> = {
+  git_clone: "Repository klonen",
+  github_api: "GitHub-API lesen",
+  fs_tree: "Dateibaum lesen",
+  sbom_scan: "Abhängigkeiten prüfen",
+  repo_read: "Repository lesen",
+  web_search: "Webrecherche",
+  artifact_write: "Artefakte erstellen",
+  static_analysis: "Statische Analyse",
+  patch_apply: "Patch bearbeiten",
+  sandbox_exec: "Sandbox-Tests",
+  git_pr: "Pull-Request vorbereiten",
+  artifact_read: "Artefakte lesen",
+  telemetry_read: "Telemetrie lesen",
+  proposal_write: "Vorschläge erstellen",
+  tests_read: "Testergebnisse lesen",
+  security_read: "Sicherheitsbefunde lesen",
+  gate_decide: "Release-Gate prüfen",
+  pipeline_delegate: "Pipeline delegieren",
+};
+function toolName(tool: string) {
+  return capabilityNames[tool] ?? tool.replaceAll("_", " ");
+}
+function StatusBadge({ status }: { status: string }) {
+  const label = labels[status] ?? status;
+  return (
+    <span className={`status-badge ${status}`} aria-label={`Status: ${label}`}>
+      <svg
+        className={`status-icon${status === "RUNNING" ? " spin" : ""}`}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        {status === "RUNNING" ? (
+          <><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" /></>
+        ) : status === "SUCCESS" || status === "APPROVED" ? (
+          <><circle cx="12" cy="12" r="9" /><path d="m8 12 2.5 2.5L16 9" /></>
+        ) : status === "FAILED" || status === "BLOCKED" || status === "REJECTED" ? (
+          <><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6m0-6-6 6" /></>
+        ) : status === "PENDING" ? (
+          <><circle cx="12" cy="12" r="9" /><path d="M12 8v5m0 3h.01" /></>
+        ) : status === "QUEUED" ? (
+          <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>
+        ) : (
+          <circle cx="12" cy="12" r="8" />
+        )}
+      </svg>
+      {label}
+    </span>
+  );
+}
 function App() {
   const [r, set] = useState<Run>(),
     [id, select] = useState(50),
@@ -47,9 +106,18 @@ function App() {
   function jump(i: number) {
     select(i);
     show("Etage");
-    document
-      .getElementById("b" + i)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      requestAnimationFrame(() =>
+        document.getElementById("floor-detail")?.scrollIntoView({
+          block: "start",
+          behavior: "smooth",
+        }),
+      );
+    } else {
+      document
+        .getElementById("b" + i)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
   }
   useEffect(() => {
     if (offline) return;
@@ -295,23 +363,41 @@ function App() {
               ))}
             </select>
           </div>
-          <div className="shaft">
-            {[...floors].reverse().map((x) => (
-              <button
-                id={"b" + x.floorId}
-                key={x.code}
-                aria-pressed={id === x.floorId}
-                aria-label={x.name + " " + labels[state(x.floorId)]}
-                onClick={() => jump(x.floorId)}
-              >
-                <em>{x.code}</em>
-                <span>{x.name}</span>
-                <b className={state(x.floorId)} />
-              </button>
-            ))}
+          <div className="shaft" aria-label="Interaktiver Etagenturm">
+            {[...floors].reverse().map((x) => {
+              const current = state(x.floorId);
+              return (
+                <button
+                  className={`floor-card ${current}${id === x.floorId ? " selected" : ""}`}
+                  id={"b" + x.floorId}
+                  key={x.code}
+                  aria-pressed={id === x.floorId}
+                  aria-label={`${x.code} ${x.name}, Agent ${x.agentRole}, Status ${labels[current]}`}
+                  onClick={() => jump(x.floorId)}
+                >
+                  <span className="floor-topline">
+                    <em>{x.code}</em>
+                    <StatusBadge status={current} />
+                  </span>
+                  <strong className="floor-name">{x.name}</strong>
+                  <span className="floor-agent">{x.agentRole.replace(/([a-z])([A-Z])/g, "$1 $2")}</span>
+                  <span className="floor-tools">
+                    {x.allowedTools.slice(0, 3).map((tool) => (
+                      <span className="tool-chip" key={tool}>{toolName(tool)}</span>
+                    ))}
+                    {x.allowedTools.length > 3 && (
+                      <span className="tool-chip more-tools">+{x.allowedTools.length - 3}</span>
+                    )}
+                  </span>
+                  <span className={`worker-state${availableWorkers.has(x.floorId) ? " available" : " unavailable"}`}>
+                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : "Nur Registry · Worker ausstehend"}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </aside>
-        <article>
+        <article id="floor-detail">
           <nav>
             {["Etage", "Freigaben", "Logs"].map((t) => (
               <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
@@ -327,11 +413,31 @@ function App() {
                   {f.code}　/　{f.cluster.toUpperCase()}
                 </small>
                 <h3>{f.name}</h3>
-                <p>{f.agentRole}</p>
-                <div className="my-4 flex gap-2 items-center">
-                  <b className={state(id)} />
-                  {labels[state(id)]}　·　ROI-Gewicht {f.roiWeight}
+                <p>{f.agentRole.replace(/([a-z])([A-Z])/g, "$1 $2")}</p>
+                <div className="floor-detail-status">
+                  <StatusBadge status={state(id)} />
+                  <span>ROI-Gewicht {f.roiWeight}</span>
                 </div>
+                <section className="agent-detail">
+                  <div className="detail-heading">
+                    <span className="agent-orb" aria-hidden="true">✦</span>
+                    <div>
+                      <small>AGENT DIESER ETAGE</small>
+                      <h4>{f.agentRole.replace(/([a-z])([A-Z])/g, "$1 $2")}</h4>
+                    </div>
+                  </div>
+                  <p className="capability-title">Zugeordnete Fähigkeiten</p>
+                  <div className="capability-list">
+                    {f.allowedTools.map((tool) => (
+                      <span className="tool-chip" key={tool}>{toolName(tool)}</span>
+                    ))}
+                  </div>
+                  <p className={`worker-note${availableWorkers.has(id) ? " available" : " unavailable"}`}>
+                    {availableWorkers.has(id)
+                      ? "Für diese Etage ist im MVP ein Worker vorhanden."
+                      : "Diese Etage ist in der Registry beschrieben; ein ausführbarer Worker ist im aktuellen MVP noch nicht vorhanden."}
+                  </p>
+                </section>
                 {id === 50 && (
                   <section>
                     {dec?.rationale ||
@@ -371,9 +477,8 @@ function App() {
                     : events[0]?.message}
                 {[...(dec ? [dec] : []), ...(r?.proposals ?? [])].map((x) => (
                   <section key={x.id}>
-                    <small>
-                      {"title" in x ? "F05 · SWARM" : "F50 · APEX"} / {x.status}
-                    </small>
+                    <small>{"title" in x ? "F05 · SWARM" : "F50 · APEX"}</small>
+                    <div className="my-2"><StatusBadge status={x.status} /></div>
                     {"title" in x ? (
                       <>
                         <h4>{x.title}</h4>

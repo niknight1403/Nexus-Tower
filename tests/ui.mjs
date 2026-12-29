@@ -22,7 +22,13 @@ try {
     if (!offline)
       await page.getByText("API VERBUNDEN", { exact: false }).waitFor();
     assert.equal(await page.locator(".shaft button").count(), 51);
+    assert.equal(await page.locator(".floor-card .floor-agent").count(), 51);
     await page.screenshot({ path: "/tmp/tower" + offline + ".png" });
+    await page.locator("#b3").click();
+    await page.getByRole("heading", { name: "Feature-Synthese" }).waitFor();
+    await page.getByRole("heading", { name: "Autonomous Feature Builder" }).waitFor();
+    await page.locator(".agent-detail .capability-list").getByText("Patch bearbeiten", { exact: true }).waitFor();
+    await page.locator("#b3 .worker-state").getByText("Worker vorhanden", { exact: true }).waitFor();
     await page.locator("#b0").click();
     await page.getByRole("heading", { name: "GitHub-Lobby" }).waitFor();
     if (!offline) await page.getByText("Autopilot ○ Aus").click();
@@ -30,7 +36,7 @@ try {
     if (offline) {
       await page.getByText("Freigeben", { exact: true }).first().click();
       await page.getByText("Ablehnen", { exact: true }).click();
-      await page.getByText("F50 · APEX / PENDING").waitFor();
+      await page.getByText("Freigabe erforderlich", { exact: true }).waitFor();
       await page.getByText("Freigeben", { exact: true }).click();
     }
     await page.getByText(/Release gesperrt/).waitFor();
@@ -65,7 +71,7 @@ try {
       await page.getByLabel(/Loop Engineering/).selectOption("3");
       await page.getByLabel("Entwicklungsauftrag").fill("cart.ts prüfen");
       await page
-        .getByRole("button", { name: "F03 · Bereit", exact: true })
+        .getByRole("button", { name: /F03 Feature-Synthese.*Status Ausstehend/ })
         .click();
       const download = page.waitForEvent("download");
       await page.getByText(/Patch zur Prüfung/).click();
