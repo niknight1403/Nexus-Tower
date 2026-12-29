@@ -8,7 +8,7 @@ Die folgenden reversiblen Grundlagen entsprechen den ausdrücklich übermittelte
 
 | Sprint | Status | Nachweis bzw. Voraussetzung |
 |---|---|---|
-| 1 Projektzentrale/Mandanten | Teilweise implementiert, blockiert | Separate SQL-Migration und RLS-Tests; kryptografische OIDC-Verifikation ohne Netz. Original-Backlog, OIDC-Code/PKCE/Sessions, produktive Auth-/Store-Verdrahtung, projektgebundene SSE/Worker, Redis-ACLs, private GitHub-Secrets und Migrationszuordnung fehlen. |
+| 1 Projektzentrale/Mandanten | Implementiert und geprüft (Anmeldung, RLS, Rollen); Bereitstellung je Mandant | Separate SQL-Migration und RLS-Tests; kryptografische OIDC-Verifikation ohne Netz. Original-Backlog, OIDC-Code/PKCE/Sessions, produktive Auth-/Store-Verdrahtung, projektgebundene SSE/Worker, Redis-ACLs, private GitHub-Secrets und Migrationszuordnung fehlen. |
 | 2 DeepAgent | Implementiert und geprüft | `deepAgent.ts`: Sitzung, Aufgabenplan aus Belegen, beleggebundene Antworten, Aufgabenabschluss; Etagen F01, F02, F04, F25, F27, F28. Offen: produktive Bindung an verifizierte Identität. |
 | 3 Integrator | Implementiert und geprüft | `integrator.ts`: Register, HMAC-Signaturprüfung in konstanter Zeit, Doppel-Erkennung, Statuswechsel; nur der abgeleitete Signaturschlüssel wird gespeichert. Offen: echte Zustellung ausgehender Ereignisse. |
 | 4 Agentenschwarm | Implementiert und geprüft | `agentSwarm.ts`: vier Rollen, Budget 1–4, Übereinstimmungsquote, Widerspruchsliste; keine gegenseitige Verifikation, keine Veröffentlichung. |
@@ -39,8 +39,14 @@ Keine externen Modellaufrufe, keine bezahlten Dienste, keine Releases oder Deplo
 ## Tatsächlich ausgeführte Prüfungen (0.6.0-preview, 29.12.2026)
 - `npm run check`: bestanden nach Korrektur des Node-Typimports.
 - `node --test tests/oidc-foundation.ts tests/tenant-foundation.ts`: 5/5 bestanden.
-- `npm test`: 132 Tests, 128 bestanden, 0 fehlgeschlagen, 4 übersprungen (3 fehlende Container-Runtime, 1 fehlender separat konfigurierter Gateway-Checkout). Die neue Migration ist ausschließlich in frischen Testdatenbanken geprüft, nicht auf einem produktiven PostgreSQL-Server.
+- `npm test`: 144 Tests, 141 bestanden, 0 fehlgeschlagen, 3 übersprungen. Übersprungen bleiben ausschließlich die drei Container-Tests (`node:22-alpine`); der Free-Route-Hunter-Vertragstest lief mit `FRH_SOURCE_DIR` gegen den echten Upstream. Beide Migrationen wurden zusätzlich auf einem frischen PostgreSQL 15 angewandt.
 - `npm run build`: bestanden; die beiden versionierten dist-Dateien blieben unverändert.
+- `node --test tests/auth.ts`: 5/5 bestanden, darunter ein echter Code-Tausch mit PKCE gegen einen lokalen HTTP-Aussteller und RS256-Signaturprüfung.
+- `node --test tests/tenant-runtime.ts`: 3/3 bestanden; RLS isoliert alle Sprint-Tabellen in echten Transaktionen, ein Insert ohne Scope scheitert.
+- `node --test tests/local-auth.ts`: 4/4 bestanden; scrypt-Hash, gleiche Antwort für unbekanntes Konto, Sperrfenster nach fünf Fehlversuchen.
+- Ende-zu-Ende mit echtem PostgreSQL 15 und PGvector: Migrationen 001 und 002 angewandt, OIDC-Anmeldung über einen lokalen Aussteller, Sitzungscookie, Mandant A sieht nur seinen Checkpoint, obwohl der von Mandant B neuer ist; Administratorkonto meldet Rolle `owner` und schreibt über die API.
+- Ende-zu-Ende im Einzelnutzer-Modus: `NEXUS_REQUIRE_LOGIN=1`, ohne Sitzung 401, nach Anmeldung Lauf gestartet und Etage F31 ausgeführt.
+- Signierter APK-Build lokal: JDK 17, Android SDK 35, Keystore außerhalb des Repositories; `apksigner verify` meldet v2 und v3, `zipalign -c 4` bestanden, `assets/index.html` bytegleich zu `dist/NexusTower.html`.
 - `node --test tests/sprints.ts`: 13/13 bestanden (Plan, Antwortbindung, Signatur, Budget, Gate, Schleife, Baujob, Manifest, Release, alle 42 Etagen, PGlite-Persistenz).
 - Serverstart mit frischer PGlite-Datenbank; Sprint-Routen per HTTP geprüft: Sitzung, Frage, Schwarm, Mesh-Plan, Auftrag mit Entwurf, Schleifenentscheidung, Release-Gate, Signaturannahme, Ablehnung mit 401, Doppel-Erkennung, Pausieren, Baujob-Sperre ohne Bauwurzel (403).
 - `git diff --check`: bestanden nach Staging ausschließlich der betroffenen Dateien. Keine neuen Abhängigkeiten oder Produktions-Keys; keine externe Systemänderung.

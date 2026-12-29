@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Run } from "../../../packages/floor-engine/src/engine.ts";
 import { SPRINTS, sprintForFloor } from "../../../packages/shared-types/src/sprints.ts";
 import {
@@ -37,11 +37,13 @@ import {
   saveBuild,
 } from "./mobileStudio.ts";
 import { approve, evaluate, latestRelease, saveRelease } from "./releaseEngine.ts";
+import { Router } from "../../../packages/llm-router/src/router.ts";
 
 type Query = (sql: string, ...args: unknown[]) => Promise<any[]>;
 export interface SprintRouteDeps {
-  q: Query;
-  run: () => Run | undefined;
+  /** Tenant mode binds the query to the authenticated scope per request. */
+  q: (req: FastifyRequest) => Query;
+  run: (req: FastifyRequest) => Promise<Run | undefined>;
 }
 
 const message = (e: unknown) =>
@@ -52,12 +54,14 @@ const message = (e: unknown) =>
  * on evidence the scanner actually produced; nothing here invents a result.
  */
 export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps) {
-  const project = () => {
-    const r = deps.run();
+  // One router instance keeps the provider cooldowns across requests.
+  const meshRouter = new Router();
+  const project = async (req: FastifyRequest) => {
+    const r = await deps.run(req);
     if (!r) throw Error("KEIN_LAUF");
     return r;
   };
-  const source = () => project().artifacts[0]?.content;
+  const source = async (req: FastifyRequest) => (await project(req)).artifacts[0]?.content;
   const fail = (rep: FastifyReply, e: unknown, code = 400) =>
     rep.code(code).send({ error: message(e) });
 
@@ -78,10 +82,10 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   // Sprint 2 - DeepAgent
   app.post<{ Body: { goal?: unknown } }>("/api/tower/deep-agent/session", async (req, rep) => {
     try {
-      const r = project();
+      const r = await project(req);
       const goal = typeof req.body?.goal === "string" ? req.body.goal : "";
-      const session = createSession(r.projectId, goal, source());
-      await saveSession(deps.q, session);
+      const session = createSession(r.projectId, goal, await source(req));
+      await saveSession(deps.q(req), session);
       return rep.code(201).send(session);
     } catch (e) {
       return fail(rep, e);
@@ -89,16 +93,16 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   });
   app.get<{ Params: { id: string } }>("/api/tower/deep-agent/session/:id", async (req, rep) => {
     try {
-      const session = await loadSession(deps.q, req.params.id);
+      const session = await loadSession(deps.q(req), req.params.id);
       if (!session) return rep.code(404).send({ error: "SITZUNG_UNBEKANNT" });
       return session;
     } catch (e) {
       return fail(rep, e);
     }
   });
-  app.get("/api/tower/deep-agent/session", async (_, rep) => {
+  app.get("/api/tower/deep-agent/session", async (req, rep) => {
     try {
-      const session = await latestSession(deps.q, project().projectId);
+      const session = await latestSession(deps.q(req), (await project(req)).projectId);
       if (!session) return rep.code(404).send({ error: "SITZUNG_UNBEKANNT" });
       return session;
     } catch (e) {
@@ -109,13 +113,13 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/deep-agent/session/:id/message",
     async (req, rep) => {
       try {
-        const session = await loadSession(deps.q, req.params.id);
+        const session = await loadSession(deps.q(req), req.params.id);
         if (!session) return rep.code(404).send({ error: "SITZUNG_UNBEKANNT" });
         const text = typeof req.body?.text === "string" ? req.body.text : "";
         if (text.length > 2000) return rep.code(400).send({ error: "TEXT_ZU_LANG" });
-        const reply = answer(session, text, source());
+        const reply = answer(session, text, await source(req));
         session.turn++;
-        await saveSession(deps.q, session);
+        await saveSession(deps.q(req), session);
         return reply;
       } catch (e) {
         return fail(rep, e);
@@ -126,10 +130,10 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/deep-agent/session/:id/task/:taskId/done",
     async (req, rep) => {
       try {
-        const session = await loadSession(deps.q, req.params.id);
+        const session = await loadSession(deps.q(req), req.params.id);
         if (!session) return rep.code(404).send({ error: "SITZUNG_UNBEKANNT" });
         advanceSession(session, req.params.taskId);
-        await saveSession(deps.q, session);
+        await saveSession(deps.q(req), session);
         return session;
       } catch (e) {
         return fail(rep, e);
@@ -138,9 +142,9 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   );
 
   // Sprint 3 - Integrator
-  app.get("/api/tower/integrator", async (_, rep) => {
+  app.get("/api/tower/integrator", async (req, rep) => {
     try {
-      return await listIntegrations(deps.q, project().projectId);
+      return await listIntegrations(deps.q(req), (await project(req)).projectId);
     } catch (e) {
       return fail(rep, e);
     }
@@ -149,8 +153,8 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     Body: { kind?: unknown; name?: unknown; endpoint?: unknown; scopes?: unknown; secret?: unknown };
   }>("/api/tower/integrator", async (req, rep) => {
     try {
-      const integration = createIntegration(project().projectId, req.body);
-      await saveIntegration(deps.q, integration);
+      const integration = createIntegration((await project(req)).projectId, req.body);
+      await saveIntegration(deps.q(req), integration);
       // The derived signing key is returned exactly once, at registration.
       return rep.code(201).send({ ...integration, signingKey: integration.secretSha256 });
     } catch (e) {
@@ -161,7 +165,7 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/integrator/:id/status",
     async (req, rep) => {
       try {
-        const status = await setStatus(deps.q, req.params.id, req.body?.status);
+        const status = await setStatus(deps.q(req), req.params.id, req.body?.status);
         return { id: req.params.id, status };
       } catch (e) {
         return fail(rep, e);
@@ -172,7 +176,7 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/integrator/:id/events",
     async (req, rep) => {
       try {
-        const list = await listIntegrations(deps.q, project().projectId);
+        const list = await listIntegrations(deps.q(req), (await project(req)).projectId);
         const integration = list.find((i) => i.id === req.params.id);
         if (!integration) return rep.code(404).send({ error: "INTEGRATION_UNBEKANNT" });
         const raw = typeof req.body?.body === "string" ? req.body.body : "";
@@ -181,9 +185,9 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
           integration,
           raw,
           header,
-          await seenDigests(deps.q, integration.id),
+          await seenDigests(deps.q(req), integration.id),
         );
-        await saveEvent(deps.q, event);
+        await saveEvent(deps.q(req), event);
         return rep.code(event.status === "REJECTED" ? 401 : 202).send(event);
       } catch (e) {
         return fail(rep, e);
@@ -197,21 +201,21 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     async (req, rep) => {
       try {
         const run = runSwarm({
-          projectId: project().projectId,
+          projectId: (await project(req)).projectId,
           brief: typeof req.body?.brief === "string" ? req.body.brief : "",
-          source: source(),
+          source: await source(req),
           budget: req.body?.budget,
         });
-        await saveRun(deps.q, run);
+        await saveRun(deps.q(req), run);
         return rep.code(201).send(run);
       } catch (e) {
         return fail(rep, e);
       }
     },
   );
-  app.get("/api/tower/swarm/run", async (_, rep) => {
+  app.get("/api/tower/swarm/run", async (req, rep) => {
     try {
-      const run = await latestRun(deps.q, project().projectId);
+      const run = await latestRun(deps.q(req), (await project(req)).projectId);
       if (!run) return rep.code(404).send({ error: "KEIN_SCHWARM" });
       return run;
     } catch (e) {
@@ -239,8 +243,12 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     try {
       const brief = typeof req.body?.brief === "string" ? req.body.brief : "";
       const mesh = plan(brief, catalog(), true);
-      const execution = await execute(mesh, undefined);
-      await saveExecution(deps.q, execution);
+      // The plan names the route; the router calls exactly that free route.
+      const execution = await execute(mesh, async (route) => {
+        const answer = await meshRouter.completeVia(route.provider, brief);
+        return answer.content;
+      });
+      await saveExecution(deps.q(req), execution);
       return rep.code(execution.status === "COMPLETED" ? 200 : 503).send(execution);
     } catch (e) {
       return fail(rep, e);
@@ -248,9 +256,9 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   });
 
   // Sprint 6 - AI Engineering
-  app.get("/api/tower/engineering/jobs", async (_, rep) => {
+  app.get("/api/tower/engineering/jobs", async (req, rep) => {
     try {
-      return await listJobs(deps.q, project().projectId);
+      return await listJobs(deps.q(req), (await project(req)).projectId);
     } catch (e) {
       return fail(rep, e);
     }
@@ -258,11 +266,11 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   app.post<{ Body: { brief?: unknown } }>("/api/tower/engineering/jobs", async (req, rep) => {
     try {
       const job = createJob(
-        project().projectId,
+        (await project(req)).projectId,
         typeof req.body?.brief === "string" ? req.body.brief : "",
-        source(),
+        await source(req),
       );
-      await saveJob(deps.q, job);
+      await saveJob(deps.q(req), job);
       return rep.code(201).send(job);
     } catch (e) {
       return fail(rep, e);
@@ -272,14 +280,14 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/engineering/jobs/:id/draft",
     async (req, rep) => {
       try {
-        const job = await loadJob(deps.q, req.params.id);
+        const job = await loadJob(deps.q(req), req.params.id);
         if (!job) return rep.code(404).send({ error: "AUFTRAG_UNBEKANNT" });
         addDraft(job, {
           file: String(req.body?.file ?? ""),
           diff: String(req.body?.diff ?? ""),
           syntaxOk: req.body?.syntaxOk === true,
         });
-        await saveJob(deps.q, job);
+        await saveJob(deps.q(req), job);
         return job;
       } catch (e) {
         return fail(rep, e);
@@ -318,7 +326,7 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
         decision.message,
         "reason" in decision ? decision.reason : undefined,
       );
-      await saveRecord(deps.q, ledger);
+      await saveRecord(deps.q(req), ledger);
       return { ...decision, ledger };
     } catch (e) {
       return fail(rep, e);
@@ -334,7 +342,7 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
         const root = process.env.NEXUS_BUILD_ROOT;
         if (!root)
           return rep.code(403).send({ error: "BAUWURZEL_NICHT_KONFIGURIERT" });
-        const r = project();
+        const r = await project(req);
         const job = await runBuildJob({
           projectId: r.projectId,
           cwd: root,
@@ -345,7 +353,7 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
             ? (req.body.artifacts as unknown[]).map(String)
             : [],
         });
-        await saveBuildJob(deps.q, job);
+        await saveBuildJob(deps.q(req), job);
         return rep.code(job.status === "PASSED" ? 200 : 422).send(job);
       } catch (e) {
         return fail(rep, e);
@@ -354,9 +362,9 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   );
 
   // Sprint 9 - Mobile Studio
-  app.get("/api/tower/mobile/builds", async (_, rep) => {
+  app.get("/api/tower/mobile/builds", async (req, rep) => {
     try {
-      const build = await latestBuild(deps.q, project().projectId);
+      const build = await latestBuild(deps.q(req), (await project(req)).projectId);
       if (!build) return rep.code(404).send({ error: "KEIN_MOBILE_BAU" });
       return build;
     } catch (e) {
@@ -379,11 +387,11 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
           androidSdk: process.env.ANDROID_HOME,
         });
         const build = createBuild({
-          projectId: project().projectId,
+          projectId: (await project(req)).projectId,
           preflight: checks,
           apkSha256: String(req.body?.apkSha256 ?? ""),
         });
-        await saveBuild(deps.q, build);
+        await saveBuild(deps.q(req), build);
         return rep.code(checks.ready ? 201 : 409).send(build);
       } catch (e) {
         return fail(rep, e);
@@ -392,9 +400,9 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
   );
 
   // Sprint 10 - Release Engine
-  app.get("/api/tower/releases", async (_, rep) => {
+  app.get("/api/tower/releases", async (req, rep) => {
     try {
-      const record = await latestRelease(deps.q, project().projectId);
+      const record = await latestRelease(deps.q(req), (await project(req)).projectId);
       if (!record) return rep.code(404).send({ error: "KEIN_RELEASE" });
       return record;
     } catch (e) {
@@ -405,17 +413,17 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     Body: { version?: unknown; testsPassed?: unknown; approvedBy?: unknown };
   }>("/api/tower/releases", async (req, rep) => {
     try {
-      const r = project();
+      const r = await project(req);
       const record = evaluate({
         projectId: r.projectId,
         version: req.body?.version,
         commit: String(r.artifacts[0]?.content.sha ?? ""),
-        source: source(),
+        source: await source(req),
         testsPassed: req.body?.testsPassed,
-        mobile: (await latestBuild(deps.q, r.projectId)) ?? undefined,
+        mobile: (await latestBuild(deps.q(req), r.projectId)) ?? undefined,
         approvedBy: req.body?.approvedBy,
       });
-      await saveRelease(deps.q, record);
+      await saveRelease(deps.q(req), record);
       return rep.code(record.gate === "LOCKED" ? 409 : 201).send(record);
     } catch (e) {
       return fail(rep, e);
@@ -425,11 +433,11 @@ export function registerSprintRoutes(app: FastifyInstance, deps: SprintRouteDeps
     "/api/tower/releases/:id/approve",
     async (req, rep) => {
       try {
-        const record = await latestRelease(deps.q, project().projectId);
+        const record = await latestRelease(deps.q(req), (await project(req)).projectId);
         if (!record || record.id !== req.params.id)
           return rep.code(404).send({ error: "RELEASE_UNBEKANNT" });
         approve(record, req.body?.actor);
-        await saveRelease(deps.q, record);
+        await saveRelease(deps.q(req), record);
         return record;
       } catch (e) {
         return fail(rep, e);

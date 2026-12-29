@@ -34,8 +34,9 @@ export class Router {
     string,
     { until: number; busy: boolean; errors: number }
   >();
-  async complete(prompt: string, localOnly = false) {
-    const routes = [
+  /** Free routes only; a paid provider is never part of this list. */
+  routeList(localOnly = false): [string, string, string, string][] {
+    const routes: [string, string, string, string][] = [
       [
         "ollama",
         "http://127.0.0.1:11434/api/chat",
@@ -59,7 +60,61 @@ export class Router {
           env.GROQ_API_KEY,
         ]);
     }
-    for (const [provider, url, model, key] of routes) {
+    return routes;
+  }
+  private async attempt(
+    provider: string,
+    url: string,
+    model: string,
+    key: string,
+    prompt: string,
+    timeoutMs: number,
+  ) {
+    const s = this.circuits.get(provider) ?? { busy: false, until: 0, errors: 0 };
+    const res = await fetch(url, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        "Content-Type": "application/json",
+        ...(key ? { Authorization: "Bearer " + key } : {}),
+      },
+      body: JSON.stringify({
+        model,
+        stream: false,
+        messages: [{ role: "user", content: prompt }],
+        ...(key
+          ? { max_tokens: 700 }
+          : {
+              options: {
+                num_predict: 1200,
+                num_thread: Math.max(
+                  1,
+                  Math.min(16, Number(env.OLLAMA_NUM_THREADS) || 4),
+                ),
+              },
+            }),
+      }),
+    });
+    if (!res.ok) {
+      const retry = res.headers.get("retry-after") ?? "0";
+      if ([401, 403, 429].includes(res.status))
+        s.until = Math.max(
+          Date.now() + 60000,
+          isNaN(+retry) ? Date.parse(retry) || 0 : Date.now() + 1000 * Number(retry),
+        );
+      throw Error();
+    }
+    const data = await readResponse(res),
+      content = data.message?.content ?? data.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim() || content.length > 20000)
+      throw Error();
+    s.errors = 0;
+    s.until = 0;
+    return { provider, model, content };
+  }
+  async complete(prompt: string, localOnly = false) {
+    for (const [provider, url, model, key] of this.routeList(localOnly)) {
       const s = this.circuits.get(provider) ?? {
         busy: false,
         until: 0,
@@ -69,44 +124,14 @@ export class Router {
       s.busy = true;
       this.circuits.set(provider, s);
       try {
-        const res = await fetch(url, {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(localOnly ? 90000 : 25000),
-          headers: {
-            "Content-Type": "application/json",
-            ...(key ? { Authorization: "Bearer " + key } : {}),
-          },
-          body: JSON.stringify({
-            model,
-            stream: false,
-            messages: [{ role: "user", content: prompt }],
-            ...(key ? { max_tokens: 700 } : { options: { num_predict: 1200, num_thread: Math.max(1,Math.min(16,Number(env.OLLAMA_NUM_THREADS)||4)) } }),
-          }),
-        });
-        if (!res.ok) {
-          const retry = res.headers.get("retry-after") ?? "0";
-          if ([401, 403, 429].includes(res.status))
-            s.until = Math.max(
-              Date.now() + 60000,
-              isNaN(+retry)
-                ? Date.parse(retry) || 0
-                : Date.now() + 1000 * Number(retry),
-            );
-          throw Error();
-        }
-        const data = await readResponse(res),
-          content =
-            data.message?.content ?? data.choices?.[0]?.message?.content;
-        if (
-          typeof content !== "string" ||
-          !content.trim() ||
-          content.length > 20000
-        )
-          throw Error();
-        s.errors = 0;
-        s.until = 0;
-        return { provider, model, content };
+        return await this.attempt(
+          provider,
+          url,
+          model,
+          key,
+          prompt,
+          localOnly ? 90000 : 25000,
+        );
       } catch {
         if (++s.errors >= 3 || s.until)
           s.until = Math.max(
@@ -118,6 +143,26 @@ export class Router {
       }
     }
     throw Error("Keine Modellroute verfügbar");
+  }
+  /**
+   * One explicitly named route for OmniMesh. There is deliberately no fallback:
+   * the plan named this route, so a failure stays a failure and is reported.
+   */
+  async completeVia(provider: string, prompt: string) {
+    const route = this.routeList(false).find((r) => r[0] === provider);
+    if (!route) throw Error("Route nicht konfiguriert");
+    const s = this.circuits.get(provider) ?? { busy: false, until: 0, errors: 0 };
+    if (s.busy || Date.now() < s.until) throw Error("Route im Cooldown");
+    s.busy = true;
+    this.circuits.set(provider, s);
+    try {
+      return await this.attempt(route[0], route[1], route[2], route[3], prompt, 30000);
+    } catch {
+      s.errors++;
+      throw Error("Route hat nicht geantwortet");
+    } finally {
+      s.busy = false;
+    }
   }
 }
 

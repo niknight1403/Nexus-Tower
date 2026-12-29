@@ -11,6 +11,27 @@ import { worker } from "./worker.ts";
 import { recordRevenue, revenueSummary } from "./revenue.ts";
 import { registerSprintRoutes } from "./sprintRoutes.ts";
 import { registerSprintFloors } from "./sprintFloors.ts";
+import {
+  authConfig,
+  authorizationUrl,
+  clearCookieHeader,
+  completeLogin,
+  pkce,
+  randomToken,
+  sessionCookieHeader,
+  SessionStore,
+} from "./auth.ts";
+import {
+  authenticate,
+  LoginThrottle,
+} from "./localAuth.ts";
+import {
+  TenantRuntime,
+  minimumRole,
+  requireDatabaseUrl,
+  requireTenantId,
+  tenantPool,
+} from "./tenantRuntime.ts";
 import { TowerRedisBus } from "../../../packages/floor-engine/src/redisBus.ts";
 import {
   start,
@@ -34,9 +55,63 @@ async function commit(r: Run) {
   active = r;
   stream.emit("state");
 }
+// Tenant mode: OIDC login, one configured tenant, RLS on every statement.
+// Without the flag the server keeps its single-user local behaviour.
+const auth = process.env.NEXUS_TENANT_MODE === "1"
+  ? (() => {
+      const config = authConfig();
+      return {
+        config,
+        sessions: new SessionStore(config.sessionSecret),
+        tenantId: requireTenantId(),
+        pool: tenantPool(requireDatabaseUrl()),
+        pending: new Map<string, { state: string; verifier: string; nonce: string; at: number }>(),
+        secure: config.redirectUri.startsWith("https:"),
+      };
+    })()
+  : undefined;
+// Legacy single-user mode keeps its own session store; without a configured
+// secret the sessions simply end with the process.
+const sessions = auth?.sessions ?? new SessionStore(
+  process.env.NEXUS_SESSION_SECRET ?? randomToken(48),
+);
+const throttle = new LoginThrottle();
+// admin_accounts is global and holds only hashes, so it is read without a
+// tenant scope; in tenant mode the legacy store is closed and cannot be used.
+const accountQuery: (sql: string, ...args: unknown[]) => Promise<any[]> = auth
+  ? async (sql, ...args) => {
+      const client = await auth.pool.connect();
+      try {
+        return (await client.query(sql, args)).rows;
+      } finally {
+        client.release();
+      }
+    }
+  : q;
+const requireLogin = auth !== undefined || process.env.NEXUS_REQUIRE_LOGIN === "1";
+function runtimeFor(req: { headers: Record<string, unknown>; method: string }) {
+  if (!auth) return undefined;
+  const session = sessions.read(req.headers.cookie as string | undefined);
+  if (!session) throw Error("ANMELDUNG_ERFORDERLICH");
+  return new TenantRuntime(
+    auth.pool,
+    { issuer: session.issuer, subject: session.subject },
+    auth.tenantId,
+    minimumRole(req.method),
+  );
+}
+const queryFor = (req: any) => runtimeFor(req)?.query ?? q;
+const runFor = async (req: any) => {
+  const runtime = runtimeFor(req);
+  if (!runtime) return active;
+  const rows = await runtime.query(
+    "select state from checkpoints order by created_at desc limit 1",
+  );
+  return (rows[0]?.state ?? undefined) as Run | undefined;
+};
 // Sprint 2-10: real floor handlers replace the thin presence audit.
 const sprintFloorsRegistered = registerSprintFloors(registerFloorHandler);
-registerSprintRoutes(app, { q, run: () => active });
+registerSprintRoutes(app, { q: queryFor, run: runFor });
 app.addHook("onRequest", async (req, rep) => {
   const host = req.headers.host;
   if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
@@ -47,6 +122,123 @@ app.addHook("onRequest", async (req, rep) => {
       !req.headers["content-type"]?.startsWith("application/json"))
   )
     return rep.code(403).send({ error: "Nur lokaler Zugriff" });
+  if (requireLogin && !req.url.startsWith("/auth/") && !sessions.read(req.headers.cookie))
+    return rep.code(401).send({ error: "ANMELDUNG_ERFORDERLICH" });
+});
+if (auth) {
+  app.get("/auth/login", async (_, rep) => {
+    const { verifier, challenge } = pkce();
+    const state = randomToken(32);
+    const nonce = randomToken(32);
+    const now = Date.now();
+    for (const [key, value] of auth.pending)
+      if (now - value.at > 600000) auth.pending.delete(key);
+    while (auth.pending.size >= 50) {
+      const oldest = [...auth.pending.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!oldest) break;
+      auth.pending.delete(oldest[0]);
+    }
+    auth.pending.set(state, { state, verifier, nonce, at: now });
+    return rep.redirect(
+      authorizationUrl(auth.config, { state, nonce, challenge }),
+    );
+  });
+  app.get<{ Querystring: { code?: string; state?: string } }>(
+    "/auth/callback",
+    async (req, rep) => {
+      const state = typeof req.query?.state === "string" ? req.query.state : "";
+      const pending = auth.pending.get(state);
+      // A login attempt is single-use, whether or not it succeeds.
+      auth.pending.delete(state);
+      if (!pending || Date.now() - pending.at > 600000)
+        return rep.code(400).send({ error: "AUTH_STATE_INVALID" });
+      try {
+        const { identity } = await completeLogin(auth.config, {
+          code: typeof req.query?.code === "string" ? req.query.code : "",
+          state,
+          expectedState: pending.state,
+          nonce: pending.nonce,
+          verifier: pending.verifier,
+        });
+        // The first scoped query proves membership; a non-member gets nothing.
+        await new TenantRuntime(auth.pool, identity, auth.tenantId, "viewer").query(
+          "select 1 as ok",
+        );
+        const session = auth.sessions.create(identity, auth.tenantId);
+        return rep
+          .header(
+            "set-cookie",
+            sessionCookieHeader(auth.sessions.cookie(session.id), auth.secure),
+          )
+          .redirect("/");
+      } catch (e) {
+        return rep
+          .code(401)
+          .send({ error: e instanceof Error ? e.message : "AUTH_FAILED" });
+      }
+    },
+  );
+}
+/**
+ * Local password login for the administrator account. The password is verified
+ * against a scrypt hash; in tenant mode the account must also hold a membership
+ * in the configured tenant, which the first scoped query proves.
+ */
+app.post<{ Body: { email?: unknown; password?: unknown } }>(
+  "/auth/local/login",
+  async (req, rep) => {
+    const remote = req.ip ?? "lokal";
+    try {
+      const account = await authenticate(accountQuery, req.body, remote, throttle);
+      let tenantId: string | null = null;
+      if (auth) {
+        const identity = { issuer: "local", subject: account.email };
+        await new TenantRuntime(auth.pool, identity, auth.tenantId, "viewer").query(
+          "select 1 as ok",
+        );
+        tenantId = auth.tenantId;
+      }
+      const session = sessions.create(
+        { issuer: "local", subject: account.email },
+        tenantId,
+        account.role,
+      );
+      return rep
+        .header(
+          "set-cookie",
+          sessionCookieHeader(sessions.cookie(session.id), auth?.secure ?? false),
+        )
+        .send({
+          email: account.email,
+          role: account.role,
+          mode: auth ? "tenant" : "single-user",
+          tenantId,
+        });
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : "ANMELDUNG_FEHLGESCHLAGEN";
+      if (reason === "ZU_VIELE_VERSUCHE")
+        return rep.code(429).send({ error: reason });
+      return rep.code(401).send({ error: "ANMELDUNG_FEHLGESCHLAGEN" });
+    }
+  },
+);
+app.post("/auth/logout", async (req, rep) => {
+  const session = sessions.read(req.headers.cookie);
+  if (session) sessions.destroy(session.id);
+  return rep
+    .header("set-cookie", clearCookieHeader(auth?.secure ?? false))
+    .send({ ok: true });
+});
+app.get("/auth/me", async (req, rep) => {
+  const session = sessions.read(req.headers.cookie);
+  if (!session) return rep.code(401).send({ error: "ANMELDUNG_ERFORDERLICH" });
+  return {
+    mode: auth ? "tenant" : "single-user",
+    tenantId: session.tenantId,
+    issuer: session.issuer,
+    subject: session.subject,
+    role: session.role,
+  };
 });
 app.get("/", async (_, rep) =>
   rep.type("text/html").send(readFileSync("dist/index.html")),
@@ -60,10 +252,10 @@ app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
 app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
-app.get(root + "state", async () => active ?? null);
+app.get(root + "state", async (req) => (await runFor(req)) ?? null);
 app.post(root + "revenue", async (req, rep) => {
   try {
-    const result = await recordRevenue(q, active, req.body);
+    const result = await recordRevenue(queryFor(req), await runFor(req), req.body);
     return rep.code(result.created ? 201 : 200).send(result);
   } catch (e) {
     return rep
@@ -71,11 +263,12 @@ app.post(root + "revenue", async (req, rep) => {
       .send({ error: e instanceof Error ? e.message : "Buchung ungültig" });
   }
 });
-app.get(root + "revenue/summary", async (_, rep) => {
-  if (!active) return rep.code(404).send({ error: "Kein Lauf vorhanden" });
-  return revenueSummary(q, active.projectId);
+app.get(root + "revenue/summary", async (req, rep) => {
+  const run = await runFor(req);
+  if (!run) return rep.code(404).send({ error: "Kein Lauf vorhanden" });
+  return revenueSummary(queryFor(req), run.projectId);
 });
-app.get(root + "events/stream", async (_, rep) => {
+app.get(root + "events/stream", async (req, rep) => {
   rep.hijack();
   const s = rep.raw;
   s.writeHead(200, {
@@ -83,8 +276,9 @@ app.get(root + "events/stream", async (_, rep) => {
     "Cache-Control": "no-store",
     "X-Accel-Buffering": "no",
   });
-  const send = () =>
-    s.write("data: " + JSON.stringify(active ?? null) + "\n\n");
+  const send = () => {
+    void runFor(req).then((run) => s.write("data: " + JSON.stringify(run ?? null) + "\n\n"));
+  };
   stream.on("state", send);
   send();
   const timer = setInterval(() => s.write(": ping\n\n"), 15000);
@@ -122,6 +316,10 @@ for (const kind of ["ingest", "swarm", "apex"])
     async (req, rep) => {
       if (busy || active?.queue.length)
         return rep.code(409).send({ error: "Lauf aktiv" });
+      if (auth)
+        return rep.code(503).send({
+          error: "LAUFSTEUERUNG_IM_MANDANTENMODUS_NICHT_AKTIV",
+        });
       busy = true;
       try {
         const b = req.body;
@@ -206,4 +404,5 @@ async function tick() {
   setTimeout(tick, 250);
 }
 console.log(await app.listen({ host: "127.0.0.1", port }));
-tick();
+if (auth) console.log("Mandantenmodus aktiv: kein globaler Hintergrundlauf");
+else tick();

@@ -112,7 +112,22 @@ export async function execute(
         ? "Keine Ausführungsfunktion für diese Route verfügbar"
         : "Keine kostenfreie Route konfiguriert",
     };
-  const output = await call(route);
+  let output: string;
+  try {
+    output = await call(route);
+  } catch (e) {
+    return {
+      planId: mesh.planId,
+      route,
+      status: "BLOCKED",
+      digest: sha256("failed:" + mesh.planId),
+      message:
+        "Route " +
+        route.provider +
+        " hat nicht geantwortet: " +
+        (e instanceof Error ? e.message : "unbekannter Fehler"),
+    };
+  }
   return {
     planId: mesh.planId,
     route,

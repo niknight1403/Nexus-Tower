@@ -52,6 +52,17 @@ Neun Module bedienen 42 der 51 Etagen und sind über `/api/tower/` sowie das Das
 
 F03, F09 und F10 bleiben beim vorhandenen Patch- und Schleifen-Worker. Jede Etage berichtet nur, was der gescannte Stand belegt; ein fehlender Nachweis sperrt das Ergebnis. API, Sicherheitsentscheidungen und offene Grenzen stehen in [docs/sprints-2-10.md](docs/sprints-2-10.md).
 
+## Anmeldung und Administrator
+
+Der Server startet im Einzelnutzer-Modus. Mit `NEXUS_TENANT_MODE=1` und PostgreSQL läuft er mandantenfähig mit RLS; Details in [docs/auth-tenant.md](docs/auth-tenant.md).
+
+```sh
+# Administratorkonto anlegen (Passwort nur über die Umgebung, nie im Repo)
+NEXUS_ADMIN_EMAIL=chef@example.de NEXUS_ADMIN_PASSWORD='…' node apps/api/src/seedAdmin.ts
+```
+
+Anmeldung per `POST /auth/local/login` mit E-Mail und Passwort (scrypt-Hash, fünf Fehlversuche sperren 15 Minuten) oder im Mandantenmodus per OIDC mit PKCE. `GET /auth/me` meldet Rolle und Mandant, `POST /auth/logout` beendet die Sitzung. Im Einzelnutzer-Modus erzwingt `NEXUS_REQUIRE_LOGIN=1` die Anmeldung.
+
 ## Datenfluss
 
 POST /api/tower/ingest nimmt githubUrl, autopilot und optional demo als JSON an. GET /api/tower/state und GET /api/tower/events/stream liefern den aktuellen Checkpoint. POST /api/tower/swarm/:id/decision und POST /api/tower/apex/:id/decision erwarten status APPROVED oder REJECTED. Einmal entschiedene IDs sind gesperrt.

@@ -95,3 +95,15 @@ CREATE TABLE IF NOT EXISTS releases(
   state jsonb not null,
   created_at timestamptz default clock_timestamp()
 );
+
+-- Password accounts for the local server. Only the scrypt hash is stored.
+-- The table is deliberately global: a login happens before any tenant scope
+-- exists, and it carries no tenant data.
+CREATE TABLE IF NOT EXISTS admin_accounts(
+  id uuid primary key,
+  email text not null unique check(length(email) between 5 and 200),
+  password_hash text not null,
+  role text not null default 'owner' check(role in ('owner','editor','viewer')),
+  disabled boolean not null default false,
+  created_at timestamptz not null default clock_timestamp()
+);

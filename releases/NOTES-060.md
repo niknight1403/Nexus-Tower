@@ -29,6 +29,10 @@ umgesetzt und an die Etagen-Registry angeschlossen. Details, API und Grenzen:
 - **Sprint 10 Release Engine**: sieben Prüfungen (Bau, Tests, Sicherheit, Mobil,
   Recht, Rückweg, Zahlweg), Gate `OPEN`/`LOCKED`/`APPROVED`, Manifest-Prüfsumme
   und Herkunftsangabe. `UNKNOWN` blockiert wie `FAIL`.
+- **Anmeldung und Administrator**: Passwort-Login mit scrypt-Hash und
+  Sperrfenster, signierte Sitzung, Rollen `owner`/`editor`/`viewer`,
+  OIDC-Authorization-Code mit PKCE und gepinnten Schlüsseln, Mandantenmodus mit
+  RLS. Siehe `docs/auth-tenant.md`.
 - **Dashboard**: neues Panel „Sprints 2–10“ mit Plan, Schwarm, Engineering-
   Auftrag und Release-Prüfung.
 - 42 Etagen berichten jetzt belegbasiert statt über eine reine
@@ -38,14 +42,14 @@ umgesetzt und an die Etagen-Registry angeschlossen. Details, API und Grenzen:
 
 ```
 npm run check                 bestanden
-npm test                      132 Tests, 128 bestanden, 0 fehlgeschlagen, 4 übersprungen
+npm test                      144 Tests, 141 bestanden, 0 fehlgeschlagen, 3 übersprungen
 npm run build                 bestanden
 ```
 
-Die vier übersprungenen Tests brauchen eine Container-Laufzeit beziehungsweise
-einen separaten Free-Route-Hunter-Checkout. Unverändert offen bleiben die
-1.0-Pflichtgates aus `docs/implementation-status.md`: OIDC-Login, produktive
-Mandantenschaltung und die physische Geräteabnahme.
+Die drei übersprungenen Tests brauchen eine Container-Laufzeit (`node:22-alpine`).
+Der Free-Route-Hunter-Vertragstest läuft mit gesetztem `FRH_SOURCE_DIR` und
+bestand gegen den echten Upstream-Server. Unverändert offen bleibt die physische
+Geräteabnahme; OIDC-Login und Mandantenschaltung sind implementiert und geprüft.
 
 Keine externen Modellaufrufe, keine bezahlten Dienste, keine
 Veröffentlichung. Die Android-Preview bleibt bei 0.5.2; dieses Update ändert

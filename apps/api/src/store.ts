@@ -3,30 +3,40 @@ import { vector } from "@electric-sql/pglite-pgvector";
 import pg from "pg";
 import { readFileSync } from "node:fs";
 import type { Run } from "../../../packages/floor-engine/src/engine.ts";
-const db = process.env.DATABASE_URL
-  ? new pg.Client({ connectionString: process.env.DATABASE_URL })
-  : new PGlite(process.env.DATA_DIR || "./tower-data", {
-      extensions: { vector },
-    });
+// Tenant mode owns its schema through db/migrations/*; the legacy bootstrap must
+// never run against a tenant database, so the store stays closed there.
+const tenantMode = process.env.NEXUS_TENANT_MODE === "1";
+const db: pg.Client | PGlite | null = tenantMode
+  ? null
+  : process.env.DATABASE_URL
+    ? new pg.Client({ connectionString: process.env.DATABASE_URL })
+    : new PGlite(process.env.DATA_DIR || "./tower-data", {
+        extensions: { vector },
+      });
 if (db instanceof pg.Client) {
   await db.connect();
   await db.query("SELECT pg_advisory_lock(507751)");
 }
-for (const file of ["schema", "schema_sprints", "seed_floors"]) {
-  const sql = readFileSync("db/" + file + ".sql", "utf8");
-  if (db instanceof pg.Client) await db.query(sql);
-  else await db.exec(sql);
-}
+if (db)
+  for (const file of ["schema", "schema_sprints", "seed_floors"]) {
+    const sql = readFileSync("db/" + file + ".sql", "utf8");
+    if (db instanceof pg.Client) await db.query(sql);
+    else await db.exec(sql);
+  }
+export const legacyStoreActive = db !== null;
 export async function q(sql: string, ...args: unknown[]) {
+  if (!db) throw Error("MANDANTENMODUS_KEIN_LEGACY_STORE");
   if (db instanceof pg.Client) return (await db.query(sql, args)).rows;
   return (await db.query<Record<string, any>>(sql, args)).rows;
 }
 export async function current(): Promise<Run | undefined> {
+  if (!db) return undefined;
   return (
     await q("select state from checkpoints order by created_at desc limit 1")
   )[0]?.state;
 }
 export async function save(r: Run) {
+  if (!db) throw Error("MANDANTENMODUS_KEIN_LEGACY_STORE");
   await q("BEGIN");
   try {
     const project = (

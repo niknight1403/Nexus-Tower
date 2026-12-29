@@ -4,7 +4,7 @@ import { createPublicKey, verify, type webcrypto } from 'node:crypto';
 // This does not implement the OIDC authorization-code/PKCE exchange or sessions.
 // The production API must not be switched to this partial authentication flow.
 export type VerifiedIdentity = Readonly<{issuer:string;subject:string}>;
-export type OidcVerifierConfig = {issuer:string;audience:string;jwks:ReadonlyArray<webcrypto.JsonWebKey & {kid?:string;alg?:string;use?:string}>;maxAgeSeconds?:number};
+export type OidcVerifierConfig = {issuer:string;audience:string;jwks:ReadonlyArray<webcrypto.JsonWebKey & {kid?:string;alg?:string;use?:string}>;maxAgeSeconds?:number;allowInsecureLoopback?:boolean};
 function invalid():never {throw new Error('OIDC_IDENTITY_INVALID');}
 function part(s:string):Buffer {
  if(!/^[A-Za-z0-9_-]+$/.test(s)||s.length>12000) invalid();
@@ -15,7 +15,10 @@ function object(s:string):Record<string,unknown>{
 }
 export function oidcVerifier(config:OidcVerifierConfig){
  const issuer=new URL(config.issuer);
- if(issuer.protocol!=='https:'||issuer.username||issuer.password||issuer.hash||issuer.search||!config.audience||config.audience.length>256)throw Error('OIDC_CONFIG_INVALID');
+ // Plain HTTP is allowed only for a loopback development issuer that the
+ // operator enabled explicitly; production stays https-only.
+ const loopback=issuer.protocol==='http:'&&config.allowInsecureLoopback===true&&/^(127\.0\.0\.1|localhost|\[::1\])$/.test(issuer.hostname)&&!issuer.port.includes('.');
+ if((issuer.protocol!=='https:'&&!loopback)||issuer.username||issuer.password||issuer.hash||issuer.search||!config.audience||config.audience.length>256)throw Error('OIDC_CONFIG_INVALID');
  const maxAge=config.maxAgeSeconds??900;
  if(!Number.isSafeInteger(maxAge)||maxAge<60||maxAge>3600||config.jwks.length<1||config.jwks.length>20)throw Error('OIDC_CONFIG_INVALID');
  const keys=new Map<string,ReturnType<typeof createPublicKey>>();
