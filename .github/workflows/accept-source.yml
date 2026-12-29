@@ -1,7 +1,7 @@
-name: NexusTower source acceptance (no publication)
+name: NexusTower source acceptance and gated preview
 on:
   push:
-    branches: [main, dot/nexus-consolidation]
+    branches: [main, dot/nexus-consolidation, dot/nexus-release052, release/nexus-052-preview]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -41,7 +41,7 @@ jobs:
           cd releases
           sha256sum -c SHA256SUMS-051
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose NexusTower-0.5.1-preview.apk
-          unzip -p NexusTower-0.5.1-preview.apk assets/index.html | cmp - ../dist/NexusTower.html
+          # Historical APK is checked against its own immutable hash above, not the new bundle.
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 23
@@ -99,10 +99,18 @@ jobs:
           done
           adb shell getprop sys.boot_completed | grep 1
           adb shell input keyevent 82
+          # Confirm that the old preview is separately installed and unchanged.
+          adb install releases/NexusTower-0.5.1-preview.apk
+          old_before=$(adb shell dumpsys package de.niknight.nexustower.preview | grep -E 'versionCode=|versionName=')
+          test -n "$old_before"
           adb install "$RUNNER_TEMP/NexusTower-ci.apk"
+          adb shell pm path de.niknight.nexustower.preview | grep '^package:'
+          adb shell pm path de.niknight.nexustower.preview052 | grep '^package:'
+          test "$old_before" = "$(adb shell dumpsys package de.niknight.nexustower.preview | grep -E 'versionCode=|versionName=')"
+          echo 'PASS 0.5.1 and 0.5.2 are coinstalled with unchanged old version.'
           for pass in 1 2; do
-            adb shell am force-stop de.niknight.nexustower.preview
-            adb shell am start -W -n de.niknight.nexustower.preview/de.niknight.nexustower.MainActivity
+            adb shell am force-stop de.niknight.nexustower.preview052
+            adb shell am start -W -n de.niknight.nexustower.preview052/de.niknight.nexustower.MainActivity
             sleep 8
             adb shell dumpsys window | grep -E 'mCurrentFocus.*de.niknight.nexustower'
             for retry in {1..10}; do
@@ -130,7 +138,7 @@ jobs:
               sleep 2
             done
             grep -q 'Integrator' /tmp/open.xml
-            adb shell pidof de.niknight.nexustower.preview
+            adb shell pidof de.niknight.nexustower.preview052
             echo "Android launch and studio pass $pass"
           done
 
@@ -150,3 +158,53 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4331/api/tower/state)" = 401
           echo "Authenticated Android session and live SSE verified"
           kill -TERM "$usb"
+          # Copy only the exact verified, installed binary, not signing material.
+          mkdir -p "$RUNNER_TEMP/nexus-release"
+          cp "$RUNNER_TEMP/NexusTower-ci.apk" "$RUNNER_TEMP/nexus-release/NexusTower-0.5.2-preview.apk"
+          cp dist/NexusTower.html "$RUNNER_TEMP/nexus-release/NexusTower.html"
+          cp releases/NOTES-052.md "$RUNNER_TEMP/nexus-release/NOTES-052.md"
+          cd "$RUNNER_TEMP/nexus-release"
+          sha256sum NexusTower-0.5.2-preview.apk NexusTower.html NOTES-052.md > SHA256SUMS-052
+          printf 'source=%s\nrun=%s\npackage=de.niknight.nexustower.preview052\nversionCode=7\nversionName=0.5.2-preview\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > PROVENANCE-052.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs NexusTower-0.5.2-preview.apk >> PROVENANCE-052.txt
+      - name: Retain verified release candidate only on explicit release branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/release/nexus-052-preview'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-052-verified
+          path: ${{ runner.temp }}/nexus-release/
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: [verify, emulator]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/nexus-052-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: nexus-052-verified
+          path: release-candidate
+      - name: Independently verify exact tested package and publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          cd release-candidate
+          sha256sum -c SHA256SUMS-052
+          grep -Fx "source=$GITHUB_SHA" PROVENANCE-052.txt
+          grep -Fx "run=$GITHUB_RUN_ID" PROVENANCE-052.txt
+          grep -Fx 'package=de.niknight.nexustower.preview052' PROVENANCE-052.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NexusTower-0.5.2-preview.apk | tee "$RUNNER_TEMP/nexus-publish-signature.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest:' PROVENANCE-052.txt > "$RUNNER_TEMP/nexus-expected-certificate.txt"
+          grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/nexus-publish-signature.txt" | cmp - "$RUNNER_TEMP/nexus-expected-certificate.txt"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 NexusTower-0.5.2-preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging NexusTower-0.5.2-preview.apk | grep -F "package: name='de.niknight.nexustower.preview052' versionCode='7' versionName='0.5.2-preview'"
+          unzip -p NexusTower-0.5.2-preview.apk assets/index.html | cmp - NexusTower.html
+          cmp NexusTower.html ../dist/NexusTower.html
+          gh release create v0.5.2-preview NexusTower-0.5.2-preview.apk NexusTower.html SHA256SUMS-052 PROVENANCE-052.txt --target "$GITHUB_SHA" --prerelease --title 'NexusTower OS 0.5.2 · Preview' --notes-file NOTES-052.md

@@ -10,4 +10,5 @@ for i in {1..100}; do
   sleep .5
 done
 node tests/ui.mjs
+node tests/quickcheck-ui.mjs
 node tests/studio.mjs

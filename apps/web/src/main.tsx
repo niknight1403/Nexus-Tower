@@ -259,7 +259,7 @@ function App() {
         </h1>
         <small className="ml-auto">
           {offline
-            ? "v0.5.1-preview · LOKAL"
+            ? "v0.5.2-preview · LOKAL"
             : online
               ? "● API VERBUNDEN"
               : "○ VERBINDE"}

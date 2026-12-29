@@ -1,6 +1,6 @@
-# NexusTower OS · 0.5.1 Preview
+# NexusTower OS · 0.5.2 Preview
 
-Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-051.md).
+Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-052.md).
 
 ## Direkt ausprobieren
 
