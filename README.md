@@ -1,4 +1,4 @@
-# NexusTower OS · MVP 0.2
+# NexusTower OS · MVP 0.3
 
 ## Direkt ausprobieren
 
@@ -48,7 +48,7 @@ Im Server-Dashboard „AI Engineering“ öffnen, einen Auftrag mit Dateinamen e
 
 - F02 listet bis zu fünf passende JS-/TS-Quelldateien unter src, auch in Monorepos. Der erste Treffer wird bearbeitet. Die Auswahl erfolgt anhand der Pfade und ist heuristisch.
 - F03 sendet nur an lokales Ollama einen Ausschnitt von maximal 12.000 Zeichen. Ein einfacher Filter erkennt einige Geheimnisformate. Das Modell liefert eine Textänderung. Bei ungültiger Ausgabe gibt es einen zweiten Versuch. Der Server prüft Eindeutigkeit, Syntax und Git-Diff. Das ist keine Typ- oder Verhaltensprüfung.
-- F09 klont erneut, vergleicht den Commit und prüft die Anwendbarkeit. Bei erkannten Testdateien startet der Container. F10 erzeugt bei Prozess-Exit 1–124 einmal einen alternativen Entwurf und prüft ihn erneut. Der Exitcode kann auch einen npm-Konfigurationsfehler bedeuten.
+- F09 klont erneut, vergleicht den Commit und prüft die Anwendbarkeit. Bei erkannten Testdateien startet der Container.
 - Unter F03 und gegebenenfalls F10 lässt sich der jeweilige Entwurf herunterladen. Vor dem Anwenden das Testergebnis und den Diff prüfen. Keine automatische Freigabe. Die Offline-Demo enthält keine lokale Modellanbindung.
 
 In der Sandbox läuft npm test mit lokal vorhandenem node:22-alpine in Podman oder Docker ohne Netz. Abhängigkeiten werden nicht installiert. Projekte mit externen Testabhängigkeiten benötigen ein angepasstes, vorab gebautes Testimage. Fehler oder fehlende Nachweise sperren den Patch. Keine automatischen PRs oder Merges.
@@ -58,3 +58,12 @@ F05 liefert regelbasierte Hypothesen. F50 bewertet geschätzten Nutzen mal Konfi
 ## Prüfungen
 
 npm test prüft Verträge, Fehlerpfade, Freigaben, Autopilot, Rate-Limits und den Python-Worker. Bei laufendem Server auf Port 4330 führt CHROME=/pfad/zu/chromium node tests/ui.mjs zwei Browserläufe aus. Dafür eine frische Testdatenbank verwenden. Der Test startet einen Demolauf und ersetzt die aktuelle Ansicht.
+
+
+### Loop Engineering
+
+Unter AI Engineering vor dem Start 0 bis 3 Korrekturen wählen. Die API akzeptiert im Ingest-JSON das Feld `maxRepairs` als Ganzzahl. Standard sind 2. Bei 0 bleibt der Ersttest aktiv. Das Limit zählt F10-Durchläufe, keine einzelnen Modellanfragen. F03 und jede F10-Ausführung dürfen jeweils zwei Modellantworten für eine syntaktisch gültige Änderung anfordern.
+
+F09 prüft jeden neuen Entwurf gegen denselben Commit. Bei erkennbaren Testfehlern bekommt F10 die Fehlerkategorie, falls verfügbar die Quellposition und bis zu 3.000 Zeichen des letzten Patches. Der Worker gibt keine freien Testlogs an das Modell weiter. Jede Korrektur ersetzt den Entwurf vollständig auf Basis des ursprünglichen Codes.
+
+Der Checkpoint enthält die nächste Etage, die Entwürfe und die Prüfergebnisse. Bei identischen Diffs, fehlender Testumgebung, unklarem Fehler, geändertem Commit oder erschöpftem Budget endet die Korrektur. Die übrige Analyse läuft weiter. Die Fehlereinordnung ist heuristisch. Ein erfolgreicher npm-Prozess ist kein Nachweis der Testabdeckung. F46 bleibt unabhängig gesperrt. Die Versionshistorie mit Downloads ist im Server-Dashboard während des aktuellen Laufs sichtbar.

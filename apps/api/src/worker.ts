@@ -1,4 +1,4 @@
-import { generate, candidates } from "./engineering.ts";
+import { generate, candidates, classifyFailure } from "./engineering.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
@@ -73,23 +73,29 @@ async function checkout(r: Run, stage: number): Promise<Output> {
         sha,
         plan,
       };
-    const original = r.artifacts.find((a) => a.sourceFloorId === 3)?.content;
+    const original = r.artifacts.findLast((a) =>
+      [3, 10].includes(a.sourceFloorId),
+    )?.content;
     if (!original?.diff || original.sha !== sha || original.file !== file)
       return { blocked: true, message: "Kein passender Entwurf" };
-    let candidate = original;
+    const candidate = original;
     if (stage === 10) {
-      const report = r.artifacts.find((a) => a.sourceFloorId === 9)?.content;
+      const report = r.artifacts.findLast(
+        (a) => a.sourceFloorId === 9,
+      )?.content;
       if (report?.reason !== "TEST_FAILED")
         return { blocked: true, message: "Kein reparierbarer Testfehler" };
-      candidate = await generate(
+      const repair = await generate(
         cwd,
         file,
         r.goal ?? "",
         router,
-        "Voriger Versuch scheiterte bei npm test. Wähle eine andere Lösung. Voriger Patch: " +
+        "Erstelle eine neue Lösung relativ zum unveränderten Original. Testfeedback: " +
+          report.message +
+          ". Voriger Patch: " +
           String(original.diff).slice(0, 3000),
       );
-      if (!candidate.diff) return candidate as Output;
+      return { ...repair, file, sha };
     } else {
       const path = join(dir, "patch");
       await writeFile(path, String(original.diff));
@@ -138,22 +144,14 @@ async function checkout(r: Run, stage: number): Promise<Output> {
         );
         return {
           message: "Patch angewendet und npm test erfolgreich",
+          testsPassed: true,
+          exitCode: 0,
           diff,
           sha,
           runtime,
         };
       } catch (error) {
-        const code = (error as { code?: number }).code;
-        const failed = typeof code === "number" && code > 0 && code < 125;
-        return {
-          reason: failed ? "TEST_FAILED" : "SANDBOX_FAILED",
-          exitCode: code,
-          blocked: true,
-          message: failed
-            ? "npm test fehlgeschlagen"
-            : "Container konnte Test nicht abschließen",
-          diff,
-        };
+        return { ...classifyFailure(error), runtime, sha, diff };
       } finally {
         await exec(runtime, ["rm", "-f", name], { timeout: 5000 }).catch(
           () => {},

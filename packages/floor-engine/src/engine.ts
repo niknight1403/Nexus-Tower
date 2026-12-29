@@ -1,3 +1,4 @@
+import { advance } from "./loop.ts";
 import definitions from "./floors.json" with { type: "json" };
 import type {
   FloorDefinition,
@@ -31,6 +32,7 @@ export class FloorRegistry {
 export const floors = new FloorRegistry().floors;
 export interface Run extends FloorRunContext {
   goal?: string;
+  maxRepairs?: number;
   queue: FloorId[];
   events: TowerEventEnvelope[];
   artifacts: ProjectArtifact[];
@@ -153,7 +155,9 @@ export async function step(
     } else if (i === 5) {
       const repo = r.artifacts[0].content;
       const markers = (repo.markers as string[] | undefined) ?? [];
-      const patch = r.artifacts.find((a) => a.sourceFloorId === 3)?.content;
+      const patch = r.artifacts.findLast((a) =>
+        [3, 9, 10].includes(a.sourceFloorId),
+      )?.content;
       const options = !r.demo
         ? [
             [
@@ -241,8 +245,7 @@ export async function step(
         ][i],
       };
     else throw Error("Worker fehlt");
-    if (!r.demo && i === 3 && !out.blocked && out.diff) r.queue.unshift(9);
-    if (!r.demo && i === 9 && out.reason === "TEST_FAILED") r.queue.unshift(10);
+    if (!r.demo && (i === 3 || i === 9 || i === 10)) advance(r, i, out);
     const content = JSON.stringify(out);
     const checksumSha256 = Array.from(
       new Uint8Array(

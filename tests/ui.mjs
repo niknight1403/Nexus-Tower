@@ -62,6 +62,7 @@ try {
       );
       await page.reload();
       await page.getByText("AI Engineering · Entwicklungsauftrag").click();
+      await page.getByLabel(/Loop Engineering/).selectOption("3");
       await page.getByLabel("Entwicklungsauftrag").fill("cart.ts prüfen");
       await page
         .getByRole("button", { name: "F03 · Bereit", exact: true })

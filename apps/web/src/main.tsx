@@ -22,6 +22,7 @@ function App() {
   const [r, set] = useState<Run>(),
     [id, select] = useState(50),
     [tab, show] = useState("Etage"),
+    [maxRepairs, setRepairs] = useState(2),
     [goal, setGoal] = useState(""),
     [url, input] = useState(""),
     [auto, toggle] = useState(false),
@@ -74,7 +75,13 @@ function App() {
             body: JSON.stringify(
               key
                 ? { status: approve ? "APPROVED" : "REJECTED" }
-                : { goal, githubUrl: url.trim(), autopilot: auto, demo },
+                : {
+                    maxRepairs,
+                    goal,
+                    githubUrl: url.trim(),
+                    autopilot: auto,
+                    demo,
+                  },
             ),
           },
         );
@@ -98,7 +105,7 @@ function App() {
     }
   }
   const running = busy || !!r?.queue.length;
-  const artifact = r?.artifacts.find((a) => a.sourceFloorId === id);
+  const artifact = r?.artifacts.findLast((a) => a.sourceFloorId === id);
   return (
     <main className="mx-auto max-w-6xl p-4 md:p-8">
       <header className="flex items-center gap-3">
@@ -166,6 +173,20 @@ function App() {
             value={goal}
             onChange={(e) => setGoal(e.target.value)}
           />
+          <label>
+            Loop Engineering · Korrekturen{" "}
+            <select
+              style={{ display: "inline-block" }}
+              value={maxRepairs}
+              onChange={(e) => setRepairs(Number(e.target.value))}
+            >
+              {[0, 1, 2, 3].map((n) => (
+                <option key={n} value={n}>
+                  {n === 0 ? "Aus" : n}
+                </option>
+              ))}
+            </select>
+          </label>
           <p>
             Ohne Auftrag sucht F03 nach offenen Code-Markierungen. Nur lokales
             Modell. Keine Zugangsdaten eingeben.
@@ -176,6 +197,37 @@ function App() {
         <section className="mb-3">
           <small>AI ENGINEERING</small>
           <h4>{r.goal || "Automatische Codeanalyse"}</h4>
+          <p>
+            Loop Engineering ·{" "}
+            {r.artifacts.filter((a) => a.sourceFloorId === 10).length} /{" "}
+            {r.maxRepairs ?? 2} Korrekturen
+          </p>
+          {r.artifacts
+            .filter((a) => a.content.loopState)
+            .map((a) => (
+              <div key={a.id} className="my-2 text-sm">
+                <small>
+                  F{String(a.sourceFloorId).padStart(2, "0")} · Runde{" "}
+                  {Number(a.content.round) + 1}
+                </small>{" "}
+                {String(a.content.message)}
+                {a.sourceFloorId === 9 &&
+                  typeof a.content.diff === "string" && (
+                    <a
+                      className="block text-cyan-300"
+                      href={
+                        "data:text/plain;charset=utf-8," +
+                        encodeURIComponent(a.content.diff)
+                      }
+                      download={
+                        "Runde-" + (Number(a.content.round) + 1) + ".patch"
+                      }
+                    >
+                      Patch herunterladen ↓
+                    </a>
+                  )}
+              </div>
+            ))}
           <div className="flex flex-wrap gap-2">
             {[2, 3, 9, 10].map((i) => (
               <button key={i} onClick={() => jump(i)}>

@@ -123,3 +123,46 @@ export async function generate(
   }
   return { message: problem, blocked: true, file };
 }
+
+// Keine freien Logtexte oder Fehlerwerte an Modell, Datenbank oder UI weiterreichen.
+export function classifyFailure(error: unknown) {
+  const e = error as {
+    code?: unknown;
+    stdout?: string;
+    stderr?: string;
+    killed?: boolean;
+  };
+  const text = String(e.stdout ?? "") + "\n" + String(e.stderr ?? "");
+  const infra =
+    typeof e.code !== "number" ||
+    e.code < 1 ||
+    e.code >= 125 ||
+    e.killed ||
+    /missing script|not found|cannot find (module|package)|ENOENT|EACCES|EROFS|MODULE_NOT_FOUND|permission denied/i.test(
+      text,
+    );
+  const category = /AssertionError|ERR_ASSERTION|expected.*received/i.test(text)
+    ? "Assertion fehlgeschlagen"
+    : /TypeError/.test(text)
+      ? "Typfehler"
+      : /ReferenceError/.test(text)
+        ? "Referenzfehler"
+        : /SyntaxError/.test(text)
+          ? "Syntaxfehler"
+          : /not ok \d+|FAIL\s|[1-9]\d* failed|✖ .+\(\d/.test(text)
+            ? "Test fehlgeschlagen"
+            : null;
+  const loc = text.match(
+    /(?:^|[\s(/])(?:[\w-]+\/)*src\/[\w./-]+\.[jt]sx?:(\d{1,6}):(\d{1,5})/m,
+  );
+  const repairable = !infra && !!category;
+  return {
+    reason: repairable ? "TEST_FAILED" : "SANDBOX_FAILED",
+    exitCode: typeof e.code === "number" ? e.code : null,
+    blocked: true,
+    testsPassed: false,
+    message: repairable
+      ? category + (loc ? " · Quellposition " + loc[1] + ":" + loc[2] : "")
+      : "Testumgebung oder unbekannter Prozessfehler. Keine automatische Korrektur.",
+  };
+}

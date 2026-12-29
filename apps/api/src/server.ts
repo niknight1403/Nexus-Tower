@@ -1,3 +1,4 @@
+import { repairLimit } from "../../../packages/floor-engine/src/loop.ts";
 import Fastify from "fastify";
 import { readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
@@ -63,6 +64,7 @@ for (const kind of ["ingest", "swarm", "apex"])
     Body: {
       githubUrl: string;
       goal?: string;
+      maxRepairs?: number;
       autopilot: boolean;
       demo: boolean;
       status: string;
@@ -84,7 +86,10 @@ for (const kind of ["ingest", "swarm", "apex"])
           )
             throw Error();
           r = start(b.githubUrl, b.demo === true, b.autopilot === true);
-          if (!r.demo) r.goal = b.goal?.trim();
+          if (!r.demo) {
+            r.goal = b.goal?.trim();
+            r.maxRepairs = repairLimit(b.maxRepairs);
+          }
         } else {
           if (
             !active ||

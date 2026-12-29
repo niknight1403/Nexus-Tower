@@ -63,7 +63,7 @@ test("Lokale Modell-Fixture mit Korrektur erzeugt anwendbaren Git-Patch", async 
     rmSync(cwd, { recursive: true });
   }
 });
-test("F09 delegiert genau eine Korrektur nur bei Testfehler", async () => {
+test("F09 delegiert nur bei Testfehler und stoppt bei gleichem Patch", async () => {
   for (const reason of ["TEST_FAILED", "SANDBOX_FAILED"]) {
     const r = start("https://github.com/a/b", false, false);
     r.queue = [3, 4];
