@@ -1,0 +1,698 @@
+[
+  {
+    "floorId": 0,
+    "code": "E",
+    "name": "GitHub-Lobby",
+    "cluster": "Kern",
+    "agentRole": "RepoIngestorAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "git_clone",
+      "github_api",
+      "fs_tree",
+      "sbom_scan"
+    ],
+    "systemPrompt": "Bearbeite GitHub-Lobby. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 1,
+    "code": "F01",
+    "name": "Marktreife & Strategie",
+    "cluster": "Kern",
+    "agentRole": "MarketReadinessStrategist",
+    "roiWeight": 1.35,
+    "allowedTools": [
+      "repo_read",
+      "web_search",
+      "artifact_write"
+    ],
+    "systemPrompt": "Bearbeite Marktreife & Strategie. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 2,
+    "code": "F02",
+    "name": "Architektur & UX-Audit",
+    "cluster": "Kern",
+    "agentRole": "ArchitectureUxAuditor",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "repo_read",
+      "static_analysis",
+      "artifact_write"
+    ],
+    "systemPrompt": "Bearbeite Architektur & UX-Audit. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 3,
+    "code": "F03",
+    "name": "Feature-Synthese",
+    "cluster": "Kern",
+    "agentRole": "AutonomousFeatureBuilder",
+    "roiWeight": 1.45,
+    "allowedTools": [
+      "repo_read",
+      "patch_apply",
+      "sandbox_exec",
+      "git_pr"
+    ],
+    "systemPrompt": "Bearbeite Feature-Synthese. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 4,
+    "code": "F04",
+    "name": "Growth & Reichweite",
+    "cluster": "Kern",
+    "agentRole": "GrowthAffinityEngine",
+    "roiWeight": 1.4,
+    "allowedTools": [
+      "artifact_read",
+      "seo_gen",
+      "content_draft",
+      "campaign_plan"
+    ],
+    "systemPrompt": "Bearbeite Growth & Reichweite. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 5,
+    "code": "F05",
+    "name": "Swarm-Innovation & Pivot",
+    "cluster": "Kern",
+    "agentRole": "SwarmInnovationDirector",
+    "roiWeight": 1.6,
+    "allowedTools": [
+      "artifact_read",
+      "telemetry_read",
+      "proposal_write"
+    ],
+    "systemPrompt": "Bearbeite Swarm-Innovation & Pivot. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 6,
+    "code": "F06",
+    "name": "Backend & APIs",
+    "cluster": "Engineering",
+    "agentRole": "BackendOptimizationAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "repo_read",
+      "patch_apply",
+      "bench_run"
+    ],
+    "systemPrompt": "Bearbeite Backend & APIs. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 7,
+    "code": "F07",
+    "name": "Frontend & OLED-UI",
+    "cluster": "Engineering",
+    "agentRole": "UiCraftAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "repo_read",
+      "patch_apply",
+      "ui_audit"
+    ],
+    "systemPrompt": "Bearbeite Frontend & OLED-UI. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 8,
+    "code": "F08",
+    "name": "Datenbank & Queries",
+    "cluster": "Engineering",
+    "agentRole": "DatabaseTuningAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "sql_explain",
+      "migration_draft",
+      "index_audit"
+    ],
+    "systemPrompt": "Bearbeite Datenbank & Queries. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 9,
+    "code": "F09",
+    "name": "Unit- & E2E-Tests",
+    "cluster": "Engineering",
+    "agentRole": "TestAutomationAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "repo_read",
+      "patch_apply",
+      "sandbox_exec"
+    ],
+    "systemPrompt": "Bearbeite Unit- & E2E-Tests. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 10,
+    "code": "F10",
+    "name": "Self-Healing Debugger",
+    "cluster": "Engineering",
+    "agentRole": "SelfHealingDebugger",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "logs_read",
+      "patch_apply",
+      "sandbox_exec"
+    ],
+    "systemPrompt": "Bearbeite Self-Healing Debugger. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 11,
+    "code": "F11",
+    "name": "Security-Audit",
+    "cluster": "Engineering",
+    "agentRole": "SecurityAuditAgent",
+    "roiWeight": 1.2,
+    "allowedTools": [
+      "repo_read",
+      "secret_scan",
+      "dep_audit"
+    ],
+    "systemPrompt": "Bearbeite Security-Audit. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 12,
+    "code": "F12",
+    "name": "DSGVO & Recht",
+    "cluster": "Engineering",
+    "agentRole": "ComplianceAgent",
+    "roiWeight": 1.05,
+    "allowedTools": [
+      "repo_read",
+      "policy_check",
+      "artifact_write"
+    ],
+    "systemPrompt": "Bearbeite DSGVO & Recht. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 13,
+    "code": "F13",
+    "name": "Abhängigkeiten & Lizenzen",
+    "cluster": "Engineering",
+    "agentRole": "LicenseAuditAgent",
+    "roiWeight": 1.0,
+    "allowedTools": [
+      "manifest_read",
+      "license_check"
+    ],
+    "systemPrompt": "Bearbeite Abhängigkeiten & Lizenzen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 14,
+    "code": "F14",
+    "name": "Performance & Caching",
+    "cluster": "Engineering",
+    "agentRole": "CachingArchitectAgent",
+    "roiWeight": 1.2,
+    "allowedTools": [
+      "repo_read",
+      "cache_plan",
+      "bench_run"
+    ],
+    "systemPrompt": "Bearbeite Performance & Caching. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 15,
+    "code": "F15",
+    "name": "APK & PWA-Builds",
+    "cluster": "Engineering",
+    "agentRole": "MobileReleaseAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "build_config",
+      "sandbox_exec",
+      "artifact_write"
+    ],
+    "systemPrompt": "Bearbeite APK & PWA-Builds. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 16,
+    "code": "F16",
+    "name": "Free-Tier Cloud",
+    "cluster": "DevOps",
+    "agentRole": "CloudPlacementAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "infra_plan",
+      "quota_read",
+      "deploy_dry_run"
+    ],
+    "systemPrompt": "Bearbeite Free-Tier Cloud. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 17,
+    "code": "F17",
+    "name": "CI/CD-Pipelines",
+    "cluster": "DevOps",
+    "agentRole": "PipelineArchitectAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "repo_read",
+      "workflow_draft",
+      "lint_check"
+    ],
+    "systemPrompt": "Bearbeite CI/CD-Pipelines. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 18,
+    "code": "F18",
+    "name": "Reverse-Proxy & TLS",
+    "cluster": "DevOps",
+    "agentRole": "EdgeRoutingAgent",
+    "roiWeight": 1.05,
+    "allowedTools": [
+      "proxy_config",
+      "tls_check",
+      "route_audit"
+    ],
+    "systemPrompt": "Bearbeite Reverse-Proxy & TLS. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 19,
+    "code": "F19",
+    "name": "Logging & Telemetrie",
+    "cluster": "DevOps",
+    "agentRole": "ObservabilityAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "metrics_read",
+      "trace_query",
+      "alert_draft"
+    ],
+    "systemPrompt": "Bearbeite Logging & Telemetrie. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 20,
+    "code": "F20",
+    "name": "Backups & Checkpoints",
+    "cluster": "DevOps",
+    "agentRole": "CheckpointAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "snapshot_plan",
+      "restore_verify"
+    ],
+    "systemPrompt": "Bearbeite Backups & Checkpoints. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 21,
+    "code": "F21",
+    "name": "Kostenkontrolle",
+    "cluster": "DevOps",
+    "agentRole": "BudgetGuardAgent",
+    "roiWeight": 1.35,
+    "allowedTools": [
+      "cost_read",
+      "quota_enforce",
+      "model_route"
+    ],
+    "systemPrompt": "Bearbeite Kostenkontrolle. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 22,
+    "code": "F22",
+    "name": "Zugangsdaten & Vault",
+    "cluster": "DevOps",
+    "agentRole": "SecretsHygieneAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "secret_scan",
+      "rotation_plan"
+    ],
+    "systemPrompt": "Bearbeite Zugangsdaten & Vault. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 23,
+    "code": "F23",
+    "name": "Copywriting & Microcopy",
+    "cluster": "Produkt",
+    "agentRole": "CopywriterAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "artifact_read",
+      "copy_draft"
+    ],
+    "systemPrompt": "Bearbeite Copywriting & Microcopy. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 24,
+    "code": "F24",
+    "name": "Multimedia & Assets",
+    "cluster": "Produkt",
+    "agentRole": "MediaAssetAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "asset_spec",
+      "media_gen",
+      "checksum_write"
+    ],
+    "systemPrompt": "Bearbeite Multimedia & Assets. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 25,
+    "code": "F25",
+    "name": "Onboarding & Retention",
+    "cluster": "Produkt",
+    "agentRole": "RetentionArchitectAgent",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "funnel_read",
+      "flow_draft"
+    ],
+    "systemPrompt": "Bearbeite Onboarding & Retention. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 26,
+    "code": "F26",
+    "name": "Lokalisierung",
+    "cluster": "Produkt",
+    "agentRole": "LocalizationAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "locale_diff",
+      "translate_draft"
+    ],
+    "systemPrompt": "Bearbeite Lokalisierung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 27,
+    "code": "F27",
+    "name": "Dokumentation & Wiki",
+    "cluster": "Produkt",
+    "agentRole": "DocsAgent",
+    "roiWeight": 1.0,
+    "allowedTools": [
+      "repo_read",
+      "doc_write"
+    ],
+    "systemPrompt": "Bearbeite Dokumentation & Wiki. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 28,
+    "code": "F28",
+    "name": "A/B-Experimente",
+    "cluster": "Produkt",
+    "agentRole": "ExperimentAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "metrics_read",
+      "variant_draft"
+    ],
+    "systemPrompt": "Bearbeite A/B-Experimente. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 29,
+    "code": "F29",
+    "name": "Feedback & Bug-Triage",
+    "cluster": "Produkt",
+    "agentRole": "TriageAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "issues_read",
+      "cluster_write",
+      "route_floor"
+    ],
+    "systemPrompt": "Bearbeite Feedback & Bug-Triage. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 30,
+    "code": "F30",
+    "name": "Feature Flags",
+    "cluster": "Produkt",
+    "agentRole": "FeatureFlagAgent",
+    "roiWeight": 1.1,
+    "allowedTools": [
+      "flag_read",
+      "rollout_plan"
+    ],
+    "systemPrompt": "Bearbeite Feature Flags. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 31,
+    "code": "F31",
+    "name": "Pricing & Funnel",
+    "cluster": "Sales",
+    "agentRole": "PricingArchitectAgent",
+    "roiWeight": 1.55,
+    "allowedTools": [
+      "market_read",
+      "funnel_draft"
+    ],
+    "systemPrompt": "Bearbeite Pricing & Funnel. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 32,
+    "code": "F32",
+    "name": "Stripe & Digistore24",
+    "cluster": "Sales",
+    "agentRole": "PaymentsIntegrationAgent",
+    "roiWeight": 1.4,
+    "allowedTools": [
+      "repo_read",
+      "webhook_verify",
+      "ledger_check"
+    ],
+    "systemPrompt": "Bearbeite Stripe & Digistore24. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 33,
+    "code": "F33",
+    "name": "CRM & Lead-Scoring",
+    "cluster": "Sales",
+    "agentRole": "LeadScoringAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "crm_read",
+      "score_write"
+    ],
+    "systemPrompt": "Bearbeite CRM & Lead-Scoring. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 34,
+    "code": "F34",
+    "name": "E-Mail & Outreach",
+    "cluster": "Sales",
+    "agentRole": "OutreachAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "template_draft",
+      "deliverability_check"
+    ],
+    "systemPrompt": "Bearbeite E-Mail & Outreach. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 35,
+    "code": "F35",
+    "name": "Affiliate & Partner",
+    "cluster": "Sales",
+    "agentRole": "AffiliateArchitectAgent",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "terms_draft",
+      "tracking_spec"
+    ],
+    "systemPrompt": "Bearbeite Affiliate & Partner. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 36,
+    "code": "F36",
+    "name": "Upsell & Cross-Sell",
+    "cluster": "Sales",
+    "agentRole": "ExpansionRevenueAgent",
+    "roiWeight": 1.45,
+    "allowedTools": [
+      "order_read",
+      "offer_draft"
+    ],
+    "systemPrompt": "Bearbeite Upsell & Cross-Sell. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 37,
+    "code": "F37",
+    "name": "Churn-Prävention",
+    "cluster": "Sales",
+    "agentRole": "RetentionSaveAgent",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "usage_read",
+      "offer_draft"
+    ],
+    "systemPrompt": "Bearbeite Churn-Prävention. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 38,
+    "code": "F38",
+    "name": "Conversion-Optimierung",
+    "cluster": "Sales",
+    "agentRole": "CroAgent",
+    "roiWeight": 1.5,
+    "allowedTools": [
+      "funnel_read",
+      "patch_apply"
+    ],
+    "systemPrompt": "Bearbeite Conversion-Optimierung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 39,
+    "code": "F39",
+    "name": "Wettbewerbsanalyse",
+    "cluster": "Markt",
+    "agentRole": "CompetitorIntelAgent",
+    "roiWeight": 1.2,
+    "allowedTools": [
+      "web_search",
+      "diff_summary"
+    ],
+    "systemPrompt": "Bearbeite Wettbewerbsanalyse. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 40,
+    "code": "F40",
+    "name": "Trends & Nischen",
+    "cluster": "Markt",
+    "agentRole": "TrendScannerAgent",
+    "roiWeight": 1.35,
+    "allowedTools": [
+      "web_search",
+      "signal_rank"
+    ],
+    "systemPrompt": "Bearbeite Trends & Nischen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 41,
+    "code": "F41",
+    "name": "Cross-Repo-Synergien",
+    "cluster": "Markt",
+    "agentRole": "SynergyEngineAgent",
+    "roiWeight": 1.4,
+    "allowedTools": [
+      "repo_index",
+      "graph_match"
+    ],
+    "systemPrompt": "Bearbeite Cross-Repo-Synergien. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 42,
+    "code": "F42",
+    "name": "API-Marktplatz",
+    "cluster": "Markt",
+    "agentRole": "EcosystemAgent",
+    "roiWeight": 1.2,
+    "allowedTools": [
+      "spec_draft",
+      "integration_plan"
+    ],
+    "systemPrompt": "Bearbeite API-Marktplatz. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 43,
+    "code": "F43",
+    "name": "Kundensupport",
+    "cluster": "Markt",
+    "agentRole": "SupportAgent",
+    "roiWeight": 1.15,
+    "allowedTools": [
+      "docs_read",
+      "ticket_draft",
+      "escalate"
+    ],
+    "systemPrompt": "Bearbeite Kundensupport. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 44,
+    "code": "F44",
+    "name": "PR & Influencer",
+    "cluster": "Markt",
+    "agentRole": "CreatorOutreachAgent",
+    "roiWeight": 1.25,
+    "allowedTools": [
+      "list_build",
+      "pitch_draft"
+    ],
+    "systemPrompt": "Bearbeite PR & Influencer. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 45,
+    "code": "F45",
+    "name": "KPI-Prognosen",
+    "cluster": "Markt",
+    "agentRole": "ForecastingAgent",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "metrics_read",
+      "cohort_calc"
+    ],
+    "systemPrompt": "Bearbeite KPI-Prognosen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 46,
+    "code": "F46",
+    "name": "Release-Prüfung",
+    "cluster": "Governance",
+    "agentRole": "ReleaseGateAgent",
+    "roiWeight": 1.35,
+    "allowedTools": [
+      "tests_read",
+      "security_read",
+      "gate_decide"
+    ],
+    "systemPrompt": "Bearbeite Release-Prüfung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 47,
+    "code": "F47",
+    "name": "Risiko & Finanzen",
+    "cluster": "Governance",
+    "agentRole": "RiskFinanceAgent",
+    "roiWeight": 1.3,
+    "allowedTools": [
+      "ledger_read",
+      "cost_read",
+      "exposure_calc"
+    ],
+    "systemPrompt": "Bearbeite Risiko & Finanzen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 48,
+    "code": "F48",
+    "name": "Konfliktlösung",
+    "cluster": "Governance",
+    "agentRole": "ConflictArbitratorAgent",
+    "roiWeight": 1.2,
+    "allowedTools": [
+      "events_read",
+      "diff_compare",
+      "resolve"
+    ],
+    "systemPrompt": "Bearbeite Konfliktlösung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 49,
+    "code": "F49",
+    "name": "Strategisches Gedächtnis",
+    "cluster": "Governance",
+    "agentRole": "MemoryCuratorAgent",
+    "roiWeight": 1.45,
+    "allowedTools": [
+      "memory_read",
+      "memory_write",
+      "embed_sync"
+    ],
+    "systemPrompt": "Bearbeite Strategisches Gedächtnis. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  },
+  {
+    "floorId": 50,
+    "code": "F50",
+    "name": "Apex Brain",
+    "cluster": "Apex",
+    "agentRole": "ApexSuperintelligenceAgent",
+    "roiWeight": 2.5,
+    "allowedTools": [
+      "all_telemetry_read",
+      "policy_mutate",
+      "pipeline_delegate",
+      "revenue_launch"
+    ],
+    "systemPrompt": "Bearbeite Apex Brain. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+  }
+]

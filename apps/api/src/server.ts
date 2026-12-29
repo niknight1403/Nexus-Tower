@@ -1,0 +1,151 @@
+import Fastify from "fastify";
+import { readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { current, q, save } from "./store.ts";
+import { worker } from "./worker.ts";
+import { TowerRedisBus } from "../../../packages/floor-engine/src/redisBus.ts";
+import {
+  start,
+  step,
+  vote,
+  log,
+  type Run,
+} from "../../../packages/floor-engine/src/engine.ts";
+const app = Fastify({ bodyLimit: 4096 }),
+  stream = new EventEmitter();
+const port = Number(process.env.PORT || 4330),
+  root = "/api/tower/";
+const bus = process.env.REDIS_URL
+  ? new TowerRedisBus(process.env.REDIS_URL)
+  : null;
+let active = await current(),
+  busy = false;
+async function commit(r: Run) {
+  await save(r);
+  active = r;
+  stream.emit("state");
+}
+app.addHook("onRequest", async (req, rep) => {
+  const host = req.headers.host;
+  if (
+    !["127.0.0.1:" + port, "localhost:" + port].includes(host ?? "") ||
+    (req.headers.origin && req.headers.origin !== "http://" + host) ||
+    (req.method === "POST" &&
+      !req.headers["content-type"]?.startsWith("application/json"))
+  )
+    return rep.code(403).send({ error: "Nur lokaler Zugriff" });
+});
+app.get("/", async (_, rep) =>
+  rep.type("text/html").send(readFileSync("dist/index.html")),
+);
+app.get(root + "state", async () => active ?? null);
+app.get(root + "events/stream", async (_, rep) => {
+  rep.hijack();
+  const s = rep.raw;
+  s.writeHead(200, {
+    "Content-Type": "text/event-stream",
+    "Cache-Control": "no-store",
+    "X-Accel-Buffering": "no",
+  });
+  const send = () =>
+    s.write("data: " + JSON.stringify(active ?? null) + "\n\n");
+  stream.on("state", send);
+  send();
+  const timer = setInterval(() => s.write(": ping\n\n"), 15000);
+  s.on("close", () => {
+    clearInterval(timer);
+    stream.off("state", send);
+  });
+});
+for (const kind of ["ingest", "swarm", "apex"])
+  app.post<{
+    Params: { id: string };
+    Body: {
+      githubUrl: string;
+      autopilot: boolean;
+      demo: boolean;
+      status: string;
+    };
+  }>(
+    root + kind + (kind === "ingest" ? "" : "/:id/decision"),
+    async (req, rep) => {
+      if (busy || active?.queue.length)
+        return rep.code(409).send({ error: "Lauf aktiv" });
+      busy = true;
+      try {
+        const b = req.body;
+        let r: Run;
+        if (kind === "ingest") {
+          if (typeof b?.githubUrl !== "string") throw Error();
+          r = start(b.githubUrl, b.demo === true, b.autopilot === true);
+        } else {
+          if (
+            !active ||
+            !["APPROVED", "REJECTED"].includes(b?.status) ||
+            Boolean(active.decision) !== (kind === "apex")
+          )
+            throw Error();
+          r = structuredClone(active);
+          vote(r, req.params.id, b.status === "APPROVED");
+        }
+        await commit(r);
+        return rep
+          .code(202)
+          .send({
+            traceId: r.traceId,
+            projectId: r.projectId,
+            status: r.events[0].status,
+          });
+      } catch {
+        return rep
+          .code(400)
+          .send({ error: "URL oder Freigabe ungültig. Speicherung prüfen." });
+      } finally {
+        busy = false;
+      }
+    },
+  );
+async function run() {
+  if (!active?.queue.length) return;
+  const r = structuredClone(active);
+  if (r.events[0].status !== "RUNNING") {
+    log(r, r.queue[0], "RUNNING", "Bearbeitung");
+    await commit(r);
+    return;
+  }
+  await step(r, worker);
+  await commit(r);
+}
+async function tick() {
+  if (!busy) {
+    busy = true;
+    try {
+      for (const row of await q(
+        "select id,payload from outbox_events where published_at is null order by created_at limit 20",
+      )) {
+        if (bus) await bus.publish(row.payload);
+        await q(
+          "update outbox_events set published_at=now() where id=$1",
+          row.id,
+        );
+      }
+      if (bus)
+        await bus.poll(async (e) => {
+          if (
+            active?.traceId === e.traceId &&
+            active.revision === e.revision &&
+            active.queue[0] === e.targetFloor
+          )
+            await run();
+        });
+      else await run();
+    } catch {
+      console.error("Worker oder Outbox gestört");
+    } finally {
+      busy = false;
+    }
+  }
+  setTimeout(tick, 250);
+}
+console.log(await app.listen({ host: "127.0.0.1", port }));
+tick();

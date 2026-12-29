@@ -1,0 +1,336 @@
+import React, { useState, useEffect } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  floors,
+  start,
+  step,
+  vote,
+  log,
+  type Run,
+} from "../../../packages/floor-engine/src/engine.ts";
+const offline = document.documentElement.hasAttribute("data-offline");
+const base = "/api/tower/";
+const labels = {
+  IDLE: "Bereit",
+  RUNNING: "Aktiv",
+  SUCCESS: "Erledigt",
+  BLOCKED: "Blockiert",
+  FAILED: "Fehler",
+  QUEUED: "Wartet",
+};
+function App() {
+  const [r, set] = useState<Run>(),
+    [id, select] = useState(50),
+    [tab, show] = useState("Etage"),
+    [url, input] = useState(""),
+    [auto, toggle] = useState(false),
+    [error, fail] = useState(""),
+    [busy, lock] = useState(false),
+    [online, connect] = useState(false);
+  const f = floors[id],
+    events = r?.events ?? [],
+    dec = r?.decision;
+  function state(i: number) {
+    return (
+      events.find((e) => e.sourceFloor === i)?.status ??
+      (r?.queue.some((n) => n === i) ? "QUEUED" : "IDLE")
+    );
+  }
+  const pending = dec
+    ? dec.status === "PENDING"
+      ? 1
+      : 0
+    : (r?.proposals.filter((p) => p.status === "PENDING").length ?? 0);
+  function jump(i: number) {
+    select(i);
+    show("Etage");
+    document
+      .getElementById("b" + i)
+      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  useEffect(() => {
+    if (offline) return;
+    const es = new EventSource(base + "events/stream");
+    es.onmessage = (e) => {
+      connect(true);
+      set(JSON.parse(e.data) ?? undefined);
+    };
+    es.onerror = () => connect(false);
+    return () => es.close();
+  }, []);
+  async function action(demo: boolean, key?: string, approve = false) {
+    lock(true);
+    fail("");
+    try {
+      if (!key) show("Freigaben");
+      if (!offline) {
+        const res = await fetch(
+          base +
+            (key ? (dec ? "apex/" : "swarm/") + key + "/decision" : "ingest"),
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              key
+                ? { status: approve ? "APPROVED" : "REJECTED" }
+                : { githubUrl: url.trim(), autopilot: auto, demo },
+            ),
+          },
+        );
+        if (!res.ok) throw Error((await res.json()).error);
+        return;
+      }
+      const next = key ? structuredClone(r!) : start("", true, auto);
+      if (key) vote(next, key, approve);
+      set(structuredClone(next));
+      while (next.queue.length) {
+        log(next, next.queue[0], "RUNNING", "Bearbeitung");
+        set(structuredClone(next));
+        await new Promise((ok) => setTimeout(ok, 390));
+        await step(next);
+        set(structuredClone(next));
+      }
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      lock(false);
+    }
+  }
+  const running = busy || !!r?.queue.length;
+  const artifact = r?.artifacts.find((a) => a.sourceFloorId === id);
+  return (
+    <main className="mx-auto max-w-6xl p-4 md:p-8">
+      <header className="flex items-center gap-3">
+        <svg
+          width="37"
+          height="42"
+          viewBox="0 0 36 42"
+          fill="none"
+          stroke="#00F2FE"
+          strokeWidth="2"
+        >
+          <path d="M2 32V11L17 2v37L2 32M8 28V15l3-2v17M22 5l12 7v20l-12 6V12l6 4v13" />
+        </svg>
+        <h1>
+          NexusTower <em>OS</em>
+        </h1>
+        <small className="ml-auto">
+          {offline
+            ? "◈ OFFLINE-DEMO"
+            : online
+              ? "● API VERBUNDEN"
+              : "○ VERBINDE"}
+        </small>
+      </header>
+      <section className="hero my-5">
+        <div>
+          <small>
+            CONTROL CENTER　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
+          </small>
+          <h2>{r?.githubUrl.split("/").pop() || "Agenten-Tower"}</h2>
+          <p>
+            {r
+              ? (r.autopilot ? "Autopilot" : "Manuelle Freigabe") +
+                " · " +
+                r.artifacts.length +
+                " Artefakte"
+              : "51 Ebenen · 8 Bereiche"}
+          </p>
+        </div>
+        <svg className="spire" viewBox="0 0 260 155" aria-hidden="true">
+          {floors.map((_, j) => {
+            let y = 136 - j * 2.35,
+              w = 73 - Math.floor(j / 13) * 10;
+            return (
+              <path
+                key={j}
+                d={`M130 ${y - 15}l${w} 16 -${w} 16 -${w} -16Z`}
+                fill="#091421"
+                stroke={j === id || j === 50 ? "#ff007f" : "#00f2fe"}
+                strokeWidth={j === id ? 3 : 0.6}
+                opacity={j === id ? 1 : 0.76}
+              />
+            );
+          })}
+        </svg>
+      </section>
+      <div className="flex gap-2 flex-wrap mb-3">
+        {!offline && (
+          <>
+            <input
+              aria-label="GitHub-URL"
+              placeholder="https://github.com/owner/repo"
+              value={url}
+              onChange={(e) => input(e.target.value)}
+            />
+            <button
+              className="primary"
+              disabled={running || !url}
+              onClick={() => action(false)}
+            >
+              Analysieren ↗
+            </button>
+          </>
+        )}
+        <button
+          className={offline ? "primary" : ""}
+          disabled={running}
+          onClick={() => action(true)}
+        >
+          ▷ Demo starten
+        </button>
+        <button
+          disabled={running}
+          aria-pressed={auto}
+          onClick={() => toggle(!auto)}
+        >
+          Autopilot {auto ? "● Ein" : "○ Aus"}
+        </button>
+      </div>
+      <p className="mb-4">
+        {error ||
+          (pending
+            ? "Neuer Lauf ersetzt die aktuelle Freigabeansicht."
+            : "Autopilot gilt ab dem nächsten Lauf und erstellt nur interne Entwürfe.")}
+      </p>
+      <div className="layout">
+        <aside>
+          <div className="flex gap-1 mb-2">
+            <button onClick={() => jump(50)}>↑ 50</button>
+            <button onClick={() => jump(0)}>↓ E</button>
+            <select
+              aria-label="Bereich"
+              value={f.cluster}
+              onChange={(e) => jump(+e.target.selectedOptions[0].dataset.i!)}
+            >
+              {[50, 49, 45, 38, 30, 22, 15, 5].map((i) => (
+                <option key={i} data-i={i}>
+                  {floors[i].cluster}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="shaft">
+            {[...floors].reverse().map((x) => (
+              <button
+                id={"b" + x.floorId}
+                key={x.code}
+                aria-pressed={id === x.floorId}
+                aria-label={x.name + " " + labels[state(x.floorId)]}
+                onClick={() => jump(x.floorId)}
+              >
+                <em>{x.code}</em>
+                <span>{x.name}</span>
+                <b className={state(x.floorId)} />
+              </button>
+            ))}
+          </div>
+        </aside>
+        <article>
+          <nav>
+            {["Etage", "Freigaben", "Logs"].map((t) => (
+              <button key={t} aria-pressed={tab === t} onClick={() => show(t)}>
+                {t}
+                {t === "Freigaben" && pending ? " " + pending : ""}
+              </button>
+            ))}
+          </nav>
+          <div className="body">
+            {tab === "Etage" ? (
+              <>
+                <small>
+                  {f.code}　/　{f.cluster.toUpperCase()}
+                </small>
+                <h3>{f.name}</h3>
+                <p>{f.agentRole}</p>
+                <div className="my-4 flex gap-2 items-center">
+                  <b className={state(id)} />
+                  {labels[state(id)]}　·　ROI-Gewicht {f.roiWeight}
+                </div>
+                {id === 50 && (
+                  <section>
+                    {dec?.rationale ||
+                      "Apex bewertet freigegebene Vorschläge und delegiert die nächste Analyse."}
+                    <p>{dec?.snapshot.length ?? 0} berücksichtigte Artefakte</p>
+                  </section>
+                )}
+                <p className="mt-4">Werkzeugrechte</p>
+                {f.allowedTools.map((t) => (
+                  <code key={t}>{t}</code>
+                ))}
+                {artifact && (
+                  <details>
+                    <summary>Artefakt anzeigen</summary>
+                    <pre>{JSON.stringify(artifact.content, null, 2)}</pre>
+                  </details>
+                )}
+              </>
+            ) : tab === "Freigaben" ? (
+              <>
+                {!r
+                  ? "Starte einen Lauf für Vorschläge."
+                  : r.queue.length
+                    ? "Pipeline läuft …"
+                    : events[0]?.message}
+                {[...(dec ? [dec] : []), ...(r?.proposals ?? [])].map((x) => (
+                  <section key={x.id}>
+                    <small>
+                      {"title" in x ? "F05 · SWARM" : "F50 · APEX"} / {x.status}
+                    </small>
+                    {"title" in x ? (
+                      <>
+                        <h4>{x.title}</h4>
+                        {x.summary}
+                        <p>
+                          Schätzung · Nutzen {x.expectedRoiScore} / Aufwand{" "}
+                          {x.effortScore} / Sicherheit {x.confidence * 100}%
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <h4>{x.rationale}</h4>
+                        {x.targetFloors.join(" → ")}
+                      </>
+                    )}
+                    {x.status === "PENDING" && (
+                      <div className="flex gap-2 mt-3 flex-wrap">
+                        <button
+                          disabled={running}
+                          className="primary"
+                          onClick={() => action(true, x.id, true)}
+                        >
+                          Freigeben
+                        </button>
+                        <button
+                          disabled={running}
+                          onClick={() => action(true, x.id)}
+                        >
+                          Ablehnen
+                        </button>
+                      </div>
+                    )}
+                  </section>
+                ))}
+              </>
+            ) : !events.length ? (
+              "Noch keine Ereignisse."
+            ) : null}
+            {tab !== "Freigaben" &&
+              events
+                .filter((e) => tab === "Logs" || e.sourceFloor === id)
+                .map((e) => (
+                  <section key={e.eventId}>
+                    <small>
+                      {e.timestamp.slice(11, 19)} UTC ·{" "}
+                      {floors[e.sourceFloor].code} · {labels[e.status]}
+                    </small>
+                    <div>{e.message}</div>
+                  </section>
+                ))}
+          </div>
+        </article>
+      </div>
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

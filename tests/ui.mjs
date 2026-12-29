@@ -1,0 +1,47 @@
+import { chromium } from "playwright-core";
+import assert from "node:assert/strict";
+import { pathToFileURL } from "node:url";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  for (const offline of [true, false]) {
+    const page = await browser.newPage({
+      viewport: offline
+        ? { width: 390, height: 844 }
+        : { width: 1280, height: 840 },
+    });
+    page.setDefaultTimeout(18000);
+    page.on("pageerror", console.error);
+    await page.goto(
+      offline
+        ? pathToFileURL("dist/NexusTower.html").href
+        : "http://127.0.0.1:4330",
+    );
+    if (!offline)
+      await page.getByText("API VERBUNDEN", { exact: false }).waitFor();
+    assert.equal(await page.locator(".shaft button").count(), 51);
+    await page.screenshot({ path: "/tmp/tower" + offline + ".png" });
+    await page.locator("#b0").click();
+    await page.getByRole("heading", { name: "GitHub-Lobby" }).waitFor();
+    if (!offline) await page.getByText("Autopilot ○ Aus").click();
+    await page.getByText("▷ Demo starten").click();
+    if (offline) {
+      await page.getByText("Freigeben", { exact: true }).first().click();
+      await page.getByText("Ablehnen", { exact: true }).click();
+      await page.getByText("F50 · APEX / PENDING").waitFor();
+      await page.getByText("Freigeben", { exact: true }).click();
+    }
+    await page.getByText(/Release gesperrt/).waitFor();
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    console.log("OK", page.url());
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}
