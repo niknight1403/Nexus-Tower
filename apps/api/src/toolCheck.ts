@@ -12,7 +12,7 @@ export async function toolCheck(){
  const [model,runtime,git,python,mesh,smithy]=await Promise.all([
  discoverLocal(),detectRuntime(),installed("git"),installed("python3"),inspectMesh(),
  process.env.NEXUS_SMITHY_ENABLED==="1"?runSmithy("inventory").then(()=>"Inventur ausgeführt").catch(()=>"Inventur fehlgeschlagen"):"deaktiviert"]);
- let sandbox="keine Laufzeit";
+ let sandbox="Laufzeit oder node:22-alpine fehlt";
  if(runtime!=="none"){
    sandbox=await exec(runtime,["image","inspect","node:22-alpine"],{timeout:5000}).then(()=>runtime+" · Testimage vorhanden").catch(()=>runtime+" · Testimage fehlt");
  }

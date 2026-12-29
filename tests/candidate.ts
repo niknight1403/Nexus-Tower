@@ -51,3 +51,9 @@ test("Mehrdateipatch mit zusätzlichem Regressionstest ist anwendbar und grün",
   assert.match(execFileSync(process.execPath,["--test","tests/cart.test.js"],{cwd,env,encoding:"utf8"}),/Einzelpreis/);
  }finally{rmSync(cwd,{recursive:true,force:true})}
 });
+test("Nur eine Laufzeit mit vorhandenem Testimage darf starten",async()=>{
+ const {detectRuntime}=await import("../apps/api/src/buildFactory.ts");
+ assert.equal(await detectRuntime(async r=>r==="docker"),"docker");
+ assert.equal(await detectRuntime(async r=>r==="podman"),"podman");
+ assert.equal(await detectRuntime(async()=>false),"none");
+});

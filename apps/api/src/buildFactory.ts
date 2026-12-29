@@ -41,13 +41,14 @@ export async function detectRuntime(
   probe: (runtime: "podman" | "docker") => Promise<boolean> = async (runtime) => {
     try {
       await exec(runtime, ["info"], { timeout: 5000 });
+      await exec(runtime, ["image","inspect","node:22-alpine"], {timeout:5000});
       return true;
     } catch {
       return false;
     }
   },
 ) {
-  for (const runtime of ["podman", "docker"] as const)
+  for (const runtime of ["docker", "podman"] as const)
     if (await probe(runtime)) return runtime;
   return "none" as const;
 }

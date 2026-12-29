@@ -80,7 +80,7 @@ async function checkout(
       };
     if(stage===9&&r.operation){
       const runtime=await detectRuntime();
-      if(runtime==="none")return {blocked:true,sha,message:"Container fehlt. Kein Skript ausgeführt."};
+      if(runtime==="none")return {blocked:true,sha,message:"Laufzeit oder Testimage node:22-alpine fehlt. Kein Skript ausgeführt."};
       await rm(join(cwd,".git"),{recursive:true,force:true});
       const job=await runBuildJob({cwd,projectId:r.projectId,commit:sha,steps:[r.operation],runtime});
       const ok=job.status==="PASSED";
@@ -140,9 +140,10 @@ async function checkout(
     // The test container must not receive repository metadata or credentials.
     // git apply works without .git; the patch was checked against the cloned commit.
     await rm(join(cwd, ".git"), { recursive: true, force: true });
-    for (const runtime of dependencies.runtimes ?? ["podman", "docker"]) {
+    for (const runtime of dependencies.runtimes ?? ["docker", "podman"]) {
       try {
         await exec(runtime, ["info"], { timeout: 5000 });
+      await exec(runtime, ["image","inspect","node:22-alpine"], {timeout:5000});
       } catch {
         continue;
       }
@@ -202,7 +203,7 @@ async function checkout(
     }
     return {
       blocked: true,
-      message: "Keine Container-Laufzeit. Patch ungeprüft.",
+      message: "Keine Container-Laufzeit mit node:22-alpine. Patch ungeprüft.",
       diff,
     };
   } catch {
