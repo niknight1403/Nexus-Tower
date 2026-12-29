@@ -1,4 +1,6 @@
 import type { Run, Output } from "../../../packages/floor-engine/src/engine.ts";
+import {candidates} from "./engineering.ts";
+import {evidence} from "./sprintCommon.ts";
 import { deepAgentFloor } from "./deepAgent.ts";
 import { integratorFloor } from "./integrator.ts";
 import { swarmFloor } from "./agentSwarm.ts";
@@ -15,7 +17,10 @@ import { releaseFloor } from "./releaseEngine.ts";
  */
 const handlers: Record<number, (r: Run) => Output> = {
   1: (r) => deepAgentFloor(1, r.goal ?? "", r.artifacts[0]?.content),
-  2: (r) => deepAgentFloor(2, r.goal ?? "", r.artifacts[0]?.content),
+  2: (r) => {
+    const data=evidence(r.artifacts[0]?.content);
+    return {...deepAgentFloor(2,r.goal??"",data),plan:candidates(data.files,data.markers,r.goal??"")};
+  },
   4: (r) => deepAgentFloor(4, r.goal ?? "", r.artifacts[0]?.content),
   25: (r) => deepAgentFloor(25, r.goal ?? "", r.artifacts[0]?.content),
   27: (r) => deepAgentFloor(27, r.goal ?? "", r.artifacts[0]?.content),

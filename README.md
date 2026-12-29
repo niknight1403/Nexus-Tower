@@ -1,3 +1,5 @@
+> **Prüfkandidat 0.6.1-rc.1** · [Aktuelle Installation und Grenzen](releases/NOTES-061.md). Die nachfolgende Anleitung beschreibt die frühere Preview.
+
 # NexusTower OS · 0.6.0 Preview
 
 Aktueller Stand und Grenzen siehe [Release-Hinweise 0.6.0](releases/NOTES-060.md) und [Sprints 2–10](docs/sprints-2-10.md).

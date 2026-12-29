@@ -28,7 +28,7 @@ try {
   console.log("Chat → Java OK");
   await p.getByLabel("DeepAgent Auftrag").fill("doch nach Datum und nur lesen");
   await p.getByText("Auftrag senden").click();
-  assert.match(await p.locator(".studio textarea").inputValue(), /nach datum/);
+  assert.match(await p.locator(".studio section textarea").inputValue(), /nach datum/);
   assert.match(await p.locator(".studio pre").innerText(), /return false/);
   if (process.env.NEXUS_SMITHY_ENABLED === "1") {
     await p.goto("http://127.0.0.1:4330");

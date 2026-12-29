@@ -12,6 +12,7 @@ export function candidates(files: string[], markers: string[], goal: string) {
     .split(/[^a-z0-9]+/)
     .filter((t) => t.length >= 3);
   const marked = new Set(markers);
+  const names = references(goal);
   return files
     .filter(
       (f) =>
@@ -21,12 +22,49 @@ export function candidates(files: string[], markers: string[], goal: string) {
     .map((file) => ({
       file,
       score:
+        (names.includes(file) ? 100000 : names.includes(file.split("/").at(-1)!) ? 50000 : 0) +
         (!goal.trim() && marked.has(file) ? 1 : 0) +
         terms.filter((t) => file.toLowerCase().includes(t)).length * 3,
     }))
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score || a.file.localeCompare(b.file))
     .slice(0, 5);
+}
+function references(goal:string) {
+  const request = goal.match(/Auftrag im Gesprächsverlauf\n• ([\s\S]*?)\n\nVorrangige Vorgaben/)?.[1] ?? goal;
+  return [...new Set(request.match(/(?:[\w.-]+\/)*[\w.-]+\.[jt]sx?\b/g)??[])];
+}
+const testPath=/^(?:[\w-]+\/)*(?:tests?|__tests__)\/(?:[\w-]+\/)*[\w-]+\.(?:test|spec)\.[jt]sx?$/;
+export function targets(files:string[],markers:string[],goal:string){
+  const names=references(goal);
+  if(names.length>4)throw Error("Maximal vier Dateien pro Auftrag");
+  if(!names.length){
+    const choices=candidates(files,markers,goal);
+    if(choices.length>1&&choices[0].score===choices[1].score)throw Error("Mehrdeutige Auswahl. Bitte genaue Pfade nennen.");
+    return choices.slice(0,1).map(c=>c.file);
+  }
+  const picked=names.map(name=>{
+    const found=files.filter(f=>f===name||(!name.includes("/")&&f.endsWith("/"+name)))
+      .filter(f=>!/(^|\/)(vendor|node_modules|fixtures)\//.test(f)&&(testPath.test(f)||candidates([f],[f],"").length));
+    if(found.length!==1)throw Error("Pfad fehlt oder ist nicht eindeutig. Bitte vollständige Pfade angeben.");
+    return found[0];
+  });
+  const result=[...new Set(picked)].sort((a,b)=>Number(testPath.test(a))-Number(testPath.test(b)));
+  if(testPath.test(result[0]))throw Error("Zu einem Regressionstest auch die Quelldatei nennen.");
+  return result;
+}
+export async function generateGroup(cwd:string,files:string[],goal:string,router:Pick<Router,"complete">,feedback=""):Promise<Output>{
+  const parts:string[]=[];
+  for(const file of files){
+    const test=testPath.test(file);
+    const out=await generate(cwd,file,goal,router,feedback+(test?" Ergänze ausschließlich einen neuen Regressionstest am Dateiende. Bestehende Tests unverändert lassen.":""),test);
+    if(out.blocked||!out.diff)return {blocked:true,file,message:out.message};
+    if(files.length===1)return out;
+    parts.push(String(out.diff));
+  }
+  const diff=parts.join("");
+  if(!diff||diff.length>80000)throw Error("Diff");
+  return {file:files[0],files,diff,message:files.length+" zusammengehörige Änderungen syntaktisch geprüft"};
 }
 export function edit(source: string, answer: string, file: string) {
   const { before, after } = JSON.parse(answer);
@@ -63,9 +101,10 @@ export async function generate(
   goal: string,
   router: Pick<Router, "complete">,
   feedback = "",
+  appendTest=false,
 ): Promise<Output> {
   const path = join(cwd, file);
-  if (!candidates([file], [file], "").length || (await realpath(path)) !== path)
+  if ((appendTest ? !testPath.test(file) : !candidates([file], [file], "").length) || (await realpath(path)) !== path)
     throw Error("Pfad");
   const info = await stat(path);
   if (!info.isFile() || info.size > 250000)
@@ -75,7 +114,7 @@ export async function generate(
     0,
     source.search(/TODO|FIXME|NotImplementedError/) - 3000,
   );
-  const context = source.slice(pos, pos + 12000);
+  const context = appendTest ? source.slice(-12000) : source.slice(pos, pos + 12000);
   if (
     /BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_\w{20}|github_pat_[\w]{20,}|AKIA[A-Z0-9]{16}|sk-[\w-]{20}|(?:password|api[_-]?key|secret)\s*[:=]\s*["'][^"']{8}/i.test(
       context + goal + feedback,
@@ -96,6 +135,7 @@ export async function generate(
     let next;
     try {
       next = edit(source, answer.content, file);
+      if(appendTest&&(!next.startsWith(source.trimEnd()+"\n")||!/(?:test|it)\s*\(/.test(next.slice(source.trimEnd().length))))throw Error("TEST_APPEND");
     } catch (e) {
       problem =
         e instanceof Error && e.message === "SYNTAX"

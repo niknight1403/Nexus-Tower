@@ -126,3 +126,11 @@ export async function runSmithy(tool: unknown, env: NodeJS.ProcessEnv = process.
   // Do not disclose the configured absolute path and never forward results to a model.
   return result;
 }
+
+export async function inspectMesh(env=process.env){
+ if(env.NEXUS_SWARM_ENABLED!=="1")return "deaktiviert";
+ try{
+   const cap=await request(gatewayConfig(env),"/v1/mesh/capabilities");
+   return cap.schema_version===1 && cap.engine==="omnimesh" && cap.enabled===true && cap.policy==="STRICT_FREE_ONLY" && Array.isArray(cap.modes) && cap.modes.includes("cascade")?"erreichbar · nur kostenlose Routen · Inferenz ungeprüft":"gesperrt · Richtlinie oder Vertrag fehlt";
+ }catch{return "nicht verfügbar"}
+}

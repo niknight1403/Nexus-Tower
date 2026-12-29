@@ -1,5 +1,6 @@
-import { integrate } from "./integrator.ts";
+import { integrate, intentOf, type Intent } from "./integrator.ts";
 export interface Context {
+  intent?: Intent;
   turns: string[];
   readOnly: boolean;
   local: boolean;
@@ -46,6 +47,7 @@ export function understand(last: Context, input: string, repo: string) {
       steps: [] as ReturnType<typeof integrate>,
       ask: "Welches Projekt und welches Ergebnis meinst du?",
     };
+  c.intent = more ? last.intent : intentOf(q,question);
   const matched = integrate(q);
   const deny =
     /\b(?:kein\w*|nicht|ohne|niemals|nie|verboten|deaktivier\w*|verbiet\w*)\b/i;
@@ -55,13 +57,15 @@ export function understand(last: Context, input: string, repo: string) {
     .filter((segment) => deny.test(segment))
     .flatMap((segment) => integrate(segment));
 
-  if (!question && !more) {
+  if ((!question || c.intent === "Prompt") && !more) {
+    if (!["Analyse","Testplan","Prompt"].includes(c.intent ?? "")) {
     c.files ||= matched.includes("files");
     c.develop ||=
       matched.includes("engineer") ||
       /ich (will|möchte|brauche)|mach mir|füge|integrier|intigrier|verbesser|optimiere/i.test(
         q,
       );
+    }
     if (
       (deny.test(q) && /lösch|entfern|schreibzugriff/i.test(q)) ||
       /nur (lesen|anzeigen|prüfen|analyse)|nicht.{0,30}(lösch|entfern)|kein.{0,25}(lösch|entfern)|ohne.{0,20}(lösch|entfern)|nichts (ändern|löschen)|lösch\w* (nicht|verbieten|deaktivieren)|schreibgeschützt/i.test(
@@ -158,10 +162,17 @@ export function understand(last: Context, input: string, repo: string) {
     steps.includes("engineer")
   )
     steps.splice(steps.indexOf("engineer"), 1);
+  if(c.intent==="Veröffentlichung"&&!question)steps.splice(0,steps.length,...(excluded.includes("publish")?[]:["publish" as const]));
+  if(c.intent==="Test"&&!question)steps.splice(0,steps.length,...(excluded.includes("test")?[]:["test" as const]));
   const spec = [
     c.files ? "DateiAgent" : "",
     c.order || c.sorted ? "Sortierung" : "",
     c.del && !c.readOnly ? "Duplikate löschen" : "nur lesen",
   ].join(" ");
+  if (["Analyse","Testplan","Prompt"].includes(c.intent ?? "")) {
+    const read = !c.local && !excluded.includes("github");
+    if(!read)c.local=true;
+    return {context:c,prompt:"",steps:(read ? ["github"] : []) as ReturnType<typeof integrate>,ask:"",spec,question:false, report:true};
+  }
   return { context: c, prompt, steps, ask: "", spec, question };
 }

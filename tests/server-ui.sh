@@ -12,3 +12,4 @@ done
 node tests/ui.mjs
 node tests/quickcheck-ui.mjs
 node tests/studio.mjs
+node tests/accept-studio.mjs

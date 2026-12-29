@@ -1,4 +1,7 @@
 import {Research} from "./Research.tsx";
+import {quickCheck} from "./quickcheck.ts";
+import type {Snapshot} from "./report.ts";
+import {RunPanel} from "./RunPanel.tsx";
 import {Studio} from "./Studio.tsx";
 import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
 import { SwarmPanel } from "./SwarmPanel.tsx";
@@ -33,6 +36,13 @@ const labels: Record<string, string> = {
   REJECTED: "Abgelehnt",
 };
 const availableWorkers = new Set([0, 1, 2, 3, 4, 5, 9, 10, 23, 31, 38, 46, 49, 50]);
+function role(id:number){
+ if(id===46)return "Gesperrt";
+ if(id===50||id===5)return "Entscheidung";
+ if([0,3,9,10].includes(id))return "Worker vorhanden";
+ if([23,31,38,49].includes(id))return "Entwurf";
+ return offline?"Pfadprüfung":"Fachprüfung";
+}
 const capabilityNames: Record<string, string> = {
   git_clone: "Repository klonen",
   github_api: "GitHub-API lesen",
@@ -91,13 +101,14 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 function App() {
-  const [paths,onPaths]=useState<string[]>();
-  const [r, set] = useState<Run>(),
+  const [snapshot,snapshotSet]=useState<Snapshot>(), [checking,checkingSet]=useState(false),[scanError,scanFail]=useState("");
+  const paths=snapshot?.paths, serial=React.useRef(0), touched=React.useRef(false);
+  const [active, set] = useState<Run>(),
     [id, select] = useState(50),
     [tab, show] = useState("Etage"),
     [maxRepairs, setRepairs] = useState(2),
     [goal, setGoal] = useState(""),
-    [url, input] = useState(""),
+    [url, input] = useState("https://github.com/niknight1403/Nexus-Tower"),
     [auto, toggle] = useState(false),
     [error, fail] = useState(""),
     [busy, lock] = useState(false),
@@ -109,6 +120,25 @@ function App() {
     [txId, setTxId] = useState(""),
     [amount, setAmount] = useState(""),
     [provider, setProvider] = useState("manual");
+  const repo=url.trim().replace(/\/$/,"").replace(/\.git$/,"");
+  const r=active?.demo || active?.githubUrl.toLowerCase()===repo.toLowerCase() ? active : undefined;
+  function changeUrl(value:string) {
+    touched.current=true;
+    serial.current++;input(value);snapshotSet(undefined);scanFail("");checkingSet(false);
+    setGoal("");setRev(undefined);setRevMessage("");setRevError("");fail("");toggle(false);show("Etage");select(50);
+    if(active?.demo) set(undefined);
+  }
+  async function scan() {
+    const id=++serial.current;
+    checkingSet(true);scanFail("");snapshotSet(undefined);
+    try {
+      const result=await quickCheck(repo);
+      if(id!==serial.current)throw Error("Projektwechsel");
+      snapshotSet(result);return result;
+    } catch(e){
+      if(id===serial.current)scanFail(String(e));throw e
+    } finally { if(id===serial.current)checkingSet(false) }
+  }
   const f = floors[id],
     events = r?.events ?? [],
     dec = r?.decision;
@@ -124,6 +154,7 @@ function App() {
       : 0
     : (r?.proposals.filter((p) => p.status === "PENDING").length ?? 0);
   function jump(i: number) {
+    (document.getElementById("tower") as HTMLDetailsElement).open=true;
     select(i);
     show("Etage");
     if (window.matchMedia("(max-width: 760px)").matches) {
@@ -144,18 +175,23 @@ function App() {
     const es = new EventSource(base + "events/stream");
     es.onmessage = (e) => {
       connect(true);
-      set(JSON.parse(e.data) ?? undefined);
+      const next:Run|undefined=JSON.parse(e.data)??undefined;
+      if(next && !next.demo && !touched.current){input(next.githubUrl);touched.current=true}
+      set(next);
     };
     es.onerror = () => connect(false);
     return () => es.close();
   }, []);
   useEffect(() => {
-    if (tab !== "Umsatz" || offline) return;
+    if (tab !== "Umsatz" || offline || !r || r.demo) return;
     void refreshRevenue();
   }, [tab, r?.projectId, r?.decision?.status]);
   async function refreshRevenue() {
+    const version=serial.current;
     try {
-      setRev(await loadRevenue());
+      const summary=await loadRevenue();
+      if(serial.current!==version)return;
+      setRev(summary);
       setRevError("");
     } catch (e) {
       setRev(undefined);
@@ -200,7 +236,7 @@ function App() {
     lock(true);
     fail("");
     try {
-      if (!key) show("Freigaben");
+      if (!key) {show("Freigaben");(document.getElementById("tower") as HTMLDetailsElement).open=true;}
       if (!offline) {
         const res = await fetch(
           base +
@@ -214,7 +250,8 @@ function App() {
                 : {
                     maxRepairs,
                     goal,
-                    githubUrl: url.trim(),
+                    githubUrl: repo,
+                    expectedSha:snapshot?.commitSha,
                     autopilot: auto,
                     demo,
                   },
@@ -240,7 +277,7 @@ function App() {
       lock(false);
     }
   }
-  const running = busy || !!r?.queue.length;
+  const running = busy || !!active?.queue.length;
   const artifact = r?.artifacts.findLast((a) => a.sourceFloorId === id);
   return (
     <main className="mx-auto max-w-6xl p-4 md:p-8">
@@ -260,7 +297,7 @@ function App() {
         </h1>
         <small className="ml-auto">
           {offline
-            ? "v0.5.2-preview · LOKAL"
+            ? "0.6.1 RC · LOKAL"
             : online
               ? "● API VERBUNDEN"
               : "○ VERBINDE"}
@@ -269,16 +306,16 @@ function App() {
       <section className="hero my-5">
         <div>
           <small>
-            NEXUS 0.5　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
+            PROJEKT　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
           </small>
-          <h2>{r?.githubUrl.split("/").pop() || "Agenten-Tower"}</h2>
+          <h2>{r?.demo ? "Atelier Lichtwerk" : repo.split("/").pop() || "Projekt auswählen"}</h2>
           <p>
             {r
               ? (r.autopilot ? "Autopilot" : "Manuelle Freigabe") +
                 " · " +
                 r.artifacts.length +
                 " Artefakte"
-              : "51 Ebenen · 8 Bereiche"}
+              : snapshot ? snapshot.metadata.defaultBranch+" · "+snapshot.sha : "51 Etagen · 8 Bereiche"}
           </p>
         </div>
         <svg className="spire" viewBox="0 0 260 155" aria-hidden="true">
@@ -298,9 +335,10 @@ function App() {
           })}
         </svg>
       </section>
-      <Studio offline={offline} run={r} onPaths={onPaths}/>
-      <SprintsPanel offline={offline}/>
-      {offline && <QuickPanel onPaths={onPaths} />}
+      <QuickPanel url={url} setUrl={changeUrl} report={snapshot} busy={checking} error={scanError} check={()=>void scan().catch(()=>{})}/>
+      <Studio key={repo} repo={repo} snapshot={snapshot} scan={scan} offline={offline} run={r} maxRepairs={maxRepairs}/>
+      {!offline && <RunPanel run={active} select={changeUrl}/>}
+      {r && !r.demo && <SprintsPanel key={r.traceId} offline={offline}/>}
       {!offline && (
         <details className="mb-3">
           <summary>AI Engineering · Entwicklungsauftrag</summary>
@@ -334,7 +372,13 @@ function App() {
       )}
       {r && !r.demo && (
         <section className="mb-3">
-          <small>AI ENGINEERING</small>
+          <small>AI ENGINEERING · {r.traceId?.slice(0,8)}</small>
+          <p>Commit {String(r.artifacts[0]?.content.sha??"ausstehend")} · {r.events[0]?.message}</p>
+          {r.artifacts.filter(a=>a.sourceFloorId===9).map(a=><details key={a.id}>
+           <summary>Prüfprotokoll · {String(a.content.loopState??"offen")}</summary>
+           <p>Ausgangstest {String(a.content.baselineStatus??"offen")} · Build {String(a.content.buildStatus??"offen")} · Exitcode {String(a.content.exitCode??"offen")}</p>
+           <pre>{String(a.content.diff??"")}</pre>
+          </details>)}
           <h4>{r.goal || "Automatische Codeanalyse"}</h4>
           <p>
             Loop Engineering ·{" "}
@@ -379,18 +423,12 @@ function App() {
       <div className="flex gap-2 flex-wrap mb-3">
         {!offline && (
           <>
-            <input
-              aria-label="GitHub-URL"
-              placeholder="https://github.com/owner/repo"
-              value={url}
-              onChange={(e) => input(e.target.value)}
-            />
             <button
               className="primary"
               disabled={running || !url}
               onClick={() => action(false)}
             >
-              Analysieren ↗
+              Entwicklung starten ↗
             </button>
           </>
         )}
@@ -415,6 +453,7 @@ function App() {
             ? "Neuer Lauf ersetzt die aktuelle Freigabeansicht."
             : "Autopilot gilt ab dem nächsten Lauf und erstellt nur interne Entwürfe.")}
       </p>
+      <details id="tower"><summary>Agenten-Tower · 51 Etagen, Freigaben und Logs</summary>
       <div className="layout">
         <aside>
           <div className="flex gap-1 mb-2">
@@ -459,7 +498,7 @@ function App() {
                     )}
                   </span>
                   <span className={`worker-state${availableWorkers.has(x.floorId) ? " available" : " unavailable"}`}>
-                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : offline ? "Pfadprüfung" : "Inhaltsprüfung"}
+                    {role(x.floorId)}
                   </span>
                 </button>
               );
@@ -502,14 +541,12 @@ function App() {
                     ))}
                   </div>
                   <p className={`worker-note${availableWorkers.has(id) ? " available" : " unavailable"}`}>
-                    {availableWorkers.has(id)
-                      ? "Für diese Etage ist im MVP ein Worker vorhanden."
-                      : "Server prüft Inhalte statisch · Schnellprüfung nutzt nur Pfade."}
+                    {role(id)+" · "+(id===46?"Veröffentlichung bleibt gesperrt.":offline?"Offline stehen Demo und Pfadprüfung bereit.":"Eine zugewiesene Rolle ist noch kein Ausführungsbeleg.")}
                   </p>
                 </section>
-                <Research key={id} id={id} offline={offline}/>
+                <Research key={repo+id} id={id} offline={offline}/>
                 {signals[id] && <pre>{JSON.stringify(audit(id,offline?paths:r?.artifacts.find(a=>a.sourceFloorId===0)?.content),null,2)}</pre>}
-                {id === 5 && <SwarmPanel offline={offline} />}
+                {id === 5 && <SwarmPanel key={repo} offline={offline} />}
                 {id === 50 && (
                   <section>
                     {dec?.rationale ||
@@ -699,6 +736,7 @@ function App() {
           </div>
         </article>
       </div>
+      </details>
     </main>
   );
 }

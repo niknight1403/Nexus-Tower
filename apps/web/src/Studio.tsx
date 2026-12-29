@@ -3,25 +3,26 @@ import React, { useState, useEffect } from "react";
 import { fresh, understand } from "./context.ts";
 import { generatePolicy } from "../../../tests/projects/dateiagent/plugin.ts";
 declare const TEST_PROJECT: boolean;
-import { quickCheck } from "./quickcheck.ts";
+import {projectReport,type Snapshot} from "./report.ts";
 import { SwarmPanel } from "./SwarmPanel.tsx";
 import type { Run } from "../../../packages/floor-engine/src/engine.ts";
 export function Studio({
   offline,
   run,
-  onPaths,
+  repo,scan,snapshot,maxRepairs,
 }: {
   offline: boolean;
   run?: Run;
-  onPaths: (p: string[]) => void;
+  repo:string; scan:()=>Promise<Snapshot>;snapshot?:Snapshot;maxRepairs:number;
 }) {
   const [task, setTask] = useState(""),
-    [repo, setRepo] = useState("https://github.com/niknight1403/Nexus-Tower"),
+
     [log, setLog] = useState<string[]>([]),
     [busy, lock] = useState(false),
     [code, source] = useState(""),
     [mesh, open] = useState(false),
     [caps, status] = useState<{server?:boolean;mesh?:boolean;smithy?:boolean;localModel?:string}>({}),
+    [inventory,setInventory]=useState<{tool:string;state:string;permission:string}[]>([]),
     [goal, plan] = useState("");
   const [ctx, remember] = useState(fresh),
     [prompt, edit] = useState("");
@@ -89,6 +90,18 @@ export function Studio({
       return;
     }
     const steps = result.steps;
+    if (result.report) {
+      try {
+        const data = steps.includes("github") ? await scan() : snapshot;
+        if(!data) throw Error("Keine lokalen Projektdaten. Für die Analyse zuerst ein öffentliches Repository prüfen.");
+        const output=projectReport(data,result.context.turns.join(" · "),result.context.intent!);
+        add("Analyse · "+output.summary);
+        edit(output.prompt);
+        add(result.context.intent==="Testplan"?"Testplan erstellt. Keine Tests ausgeführt.":"Nur Lesezugriff · Der Prompt ist zum Kopieren bereit.");
+      } catch(e){add(String(e))}
+      finally {lock(false)}
+      return;
+    }
     add(
       "Integrator · " +
         (steps.join(" → ") || "Prompt erstellt. Keine Werkzeuge ausgeführt."),
@@ -101,6 +114,11 @@ export function Studio({
       add(
         localGuide(result.prompt) ?? "Für freie Antworten ist das lokale Sprachmodell auf dem Server erforderlich.",
       );
+    let evidence=snapshot;
+    if (!offline && !result.context.local && !result.context.files && steps.includes("engineer")) {
+      try { evidence=await scan() }
+      catch(e){add("Entwicklung angehalten · "+String(e));lock(false);return}
+    }
     for (const k of steps)
       try {
         if (TEST_PROJECT && k === "files") {
@@ -115,8 +133,7 @@ export function Studio({
             );
         }
         if (k === "github") {
-          const r = await quickCheck(repo);
-          onPaths(r.paths);
+          const r = steps.includes("engineer") && evidence ? evidence : await scan();
           add(
             r.repo +
               " · " +
@@ -153,13 +170,17 @@ export function Studio({
           else if (offline)
             add("Für Git-Patches Server mit lokalem Modell starten.");
           else {
-            plan(result.prompt);
+            if(!evidence) {add("Zuerst Repository prüfen.");continue}
+            const enriched=result.prompt+"\n\nGeprüfter Ausgangscommit "+evidence.commitSha+" · "+evidence.files+" Dateien";
+            edit(enriched);
+            plan(evidence.commitSha);
             add(
               "F03 → F09 → F10 · Auftrag zur Prüfung bereit. Start ersetzt den aktiven Projektkontext.",
             );
           }
         }
-        if (k === "test")
+        if (k === "test" && !offline) await answer("Projekt "+repo+"\n\nAuftrag im Gesprächsverlauf\n• Sind die Tests bestanden?\n\nVorrangige Vorgaben · Nur lesen.");
+        if (k === "test" && offline)
           add(
             "Tests · " +
               (run?.artifacts.findLast(
@@ -192,27 +213,24 @@ export function Studio({
       {offline && <details><summary>Server per USB verbinden</summary>
         <p>Auf dem Entwicklungsrechner im Projektordner nach npm ci und npm run build mit einem autorisierten Android-Gerät <code>npm run android:connect</code> starten. Das Studio öffnet sich in einer neuen Sitzung. Entwürfe vorher sichern.</p>
       </details>}
-      <input
-        aria-label="Studio Repository"
-        value={repo}
-        disabled={busy}
-        onChange={(e) => {
-          reset();
-          setRepo(e.target.value);
-        }}
-      />
+      <p className="project-id">{repo.replace("https://github.com/","")} · {snapshot?.sha ?? "ohne Schnellprüfung"}</p>
       <div className="flex flex-wrap gap-2">
         {[
           TEST_PROJECT ? "Entwickle DateiAgent mit Sortierung, Tipps und Duplikate löschen" : "Erstelle einen Testplan für dieses Projekt",
+          "Analysiere mein Projekt und erstelle einen Prompt",
           "GitHub prüfen",
           "Schmiede Inventur",
           "Schwarm",
         ].map((s) => (
           <button key={s} onClick={() => setTask(s)}>
-            {s}
+            {s.startsWith("Analysiere") ? "Analyse + Prompt" : s}
           </button>
         ))}
       </div>
+      {!offline&&<details className="my-2"><summary>Werkzeuge und Rechte</summary>
+      <p>Kontrolliert die lokalen Dienste, das Testimage und die konfigurierte Schmiede. Keine Modellanfrage.</p>
+      <button disabled={busy} onClick={async()=>{lock(true);setInventory([]);try{setInventory(await api("tools/check",{}))}catch(e){add(String(e))}finally{lock(false)}}}>Verfügbarkeit prüfen</button>
+      {inventory.map(t=><p key={t.tool}><b>{t.tool}</b> · {t.state}<br/>{t.permission}</p>)}</details>}
       <button disabled={busy} onClick={reset}>
         Neuer Chat
       </button>
@@ -226,25 +244,25 @@ export function Studio({
           <p key={i}>{l}</p>
         ))}
       </div>
-      <form
+      <form className="compose"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
-        <input
+        <textarea rows={3}
           aria-label="DeepAgent Auftrag"
           maxLength={500}
           placeholder="Auftrag ohne Zugangsdaten …"
           value={task}
           onChange={(e) => setTask(e.target.value)}
         />
-        <button disabled={busy || !task.trim()}>Auftrag senden</button>
+        <button className="primary" disabled={busy || !task.trim()}>{busy?"Prüfe …":"Auftrag senden"}</button>
       </form>
       {prompt && (
         <section>
           <label>
-            Entwicklungsauftrag · bearbeitbar
+            {ctx.intent==="Testplan"?"Testplan":goal?"Entwicklungsauftrag":"Prompt"} · bearbeitbar
             <textarea
               className="w-full"
               rows={8}
@@ -254,6 +272,10 @@ export function Studio({
               onChange={(e) => edit(e.target.value)}
             />
           </label>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={async()=>{try{await navigator.clipboard.writeText(prompt);add("In Zwischenablage kopiert.")}catch{add("Bitte im Textfeld markieren und kopieren.")}}}>Kopieren</button>
+            <a className="export" download={"NexusTower-"+(snapshot?.sha??"Entwurf")+".md"} href={"data:text/markdown;charset=utf-8,"+encodeURIComponent(prompt)}>Markdown ↓</a>
+          </div>
           {!offline && (
             <button
               disabled={busy || !prompt.trim()}
@@ -266,14 +288,15 @@ export function Studio({
       )}
       {goal && (
         <button
-          disabled={busy || !prompt.trim() || prompt.length > 3500}
+          disabled={busy || !prompt.trim() || prompt.length > 3500 || goal!==snapshot?.commitSha}
           onClick={async () => {
             lock(true);
             try {
               await api("ingest", {
                 githubUrl: repo,
                 goal: prompt,
-                maxRepairs: 2,
+                expectedSha:goal,
+                maxRepairs,
                 demo: false,
                 autopilot: false,
               });

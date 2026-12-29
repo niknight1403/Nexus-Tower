@@ -1,8 +1,8 @@
 import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
-import { generate, candidates, classifyFailure } from "./engineering.ts";
+import { generateGroup, targets, candidates, classifyFailure } from "./engineering.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile, lstat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Router } from "../../../packages/llm-router/src/router.ts";
@@ -50,6 +50,10 @@ async function checkout(
         { ...opts, cwd: dir, timeout: 60000 },
       );
     const sha = (await exec("git", ["rev-parse", "HEAD"], opts)).stdout.trim();
+    if(stage===0&&r.expectedSha&&r.expectedSha!==sha){
+      r.queue=[];
+      return {blocked:true,sha,message:"Commit seit der Schnellprüfung geändert. Bitte neu prüfen."};
+    }
     const map = JSON.parse(
       (
         await exec("python3", [resolve("apps/worker/src/scan.py"), cwd], {
@@ -74,7 +78,9 @@ async function checkout(
         message: "Repository wurde zwischenzeitlich geändert.",
       };
     const plan = candidates(map.files, map.markers, r.goal ?? "");
-    const file = plan[0]?.file;
+    let selected:string[];
+    try {selected=targets(map.files,map.markers,r.goal??"")}catch(e){return {blocked:true,sha,message:(e as Error).message}}
+    const file=selected[0];
     if (!file)
       return {
         blocked: true,
@@ -82,7 +88,7 @@ async function checkout(
       };
     if (stage === 3)
       return {
-        ...(await generate(cwd, file, r.goal ?? "", router)),
+        ...(await generateGroup(cwd, selected, r.goal ?? "", router)),
         sha,
         plan,
       };
@@ -98,9 +104,9 @@ async function checkout(
       )?.content;
       if (report?.reason !== "TEST_FAILED")
         return { blocked: true, message: "Kein reparierbarer Testfehler" };
-      const repair = await generate(
+      const repair = await generateGroup(
         cwd,
-        file,
+        selected,
         r.goal ?? "",
         router,
         "Erstelle eine neue Lösung relativ zum unveränderten Original. Testfeedback: " +
@@ -113,6 +119,12 @@ async function checkout(
     const diff = candidate.diff;
     if (!map.tests)
       return { blocked: true, message: "Keine Testdateien erkannt", diff, sha };
+    const manifest=join(cwd,"package.json");
+    let build=false;
+    if((await lstat(manifest).catch(()=>null))?.isFile() && (await lstat(manifest)).size<=250000){
+      const pkg=JSON.parse(await readFile(manifest,"utf8"));
+      build=typeof pkg?.scripts?.build==="string";
+    }
     const path = join(dir, "patch");
     await writeFile(path, String(diff));
     await exec("git", ["apply", "--check", path], opts);
@@ -125,7 +137,7 @@ async function checkout(
       } catch {
         continue;
       }
-      async function runSandbox() {
+      async function runSandbox(mode:"test"|"build"="test") {
         const name = "tower-" + crypto.randomUUID();
         try {
           await exec(
@@ -136,7 +148,8 @@ async function checkout(
               "--cap-drop=ALL", "--security-opt=no-new-privileges",
               "--cpus=1", "--memory=512m", "--pids-limit=100",
               "--tmpfs", "/tmp:size=64m", "-v", cwd + ":/src:ro",
-              "-w", "/src", "node:22-alpine", "npm", "test",
+              "-w", "/src", "node:22-alpine",
+              ...(mode==="test"?["npm","test"]:["sh","-ec","cp -R /src/. /tmp/work && cd /tmp/work && npm run build"]),
             ],
             { timeout: 90000, maxBuffer: 500000 },
           );
@@ -158,14 +171,19 @@ async function checkout(
         };
       const baselineStatus = baseline.passed ? "PASSED" : "FAILED";
       await exec("git", ["apply", "--", path], opts);
+      if(build){
+        const result=await runSandbox("build");
+        if(!result.passed)return {...result.failure,reason:"BUILD_FAILED",buildStatus:"FAILED",message:"Isolierter Build fehlgeschlagen · "+result.failure.message,baselineStatus,runtime,sha,diff};
+      }
+      const buildStatus=build?"PASSED":"NO_SCRIPT";
       const patched = await runSandbox();
       if (!patched.passed)
-        return { ...patched.failure, baselineStatus, runtime, sha, diff };
+        return { ...patched.failure, buildStatus, baselineStatus, runtime, sha, diff };
       return {
         message: baseline.passed
           ? "Tests vorher und nachher erfolgreich; Wirkung nicht belegt."
           : "Ausgangstest fehlgeschlagen; nach Patch erfolgreich. Wirkung prüfen.",
-        baselineStatus,
+        baselineStatus,buildStatus,
         testsPassed: true,
         exitCode: 0,
         diff,

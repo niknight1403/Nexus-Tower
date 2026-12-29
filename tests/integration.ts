@@ -169,3 +169,32 @@ test("F09: unbrauchbare Testumgebung blockiert vor dem Patchtest", { timeout: 24
     assert.equal(result?.loopState, "STOPPED");
   } finally { rmSync(parent, { recursive: true, force: true }); }
 });
+
+test("F03–F09: zwei Dateien, Regression, isolierter Build und Patchtest", {timeout:240000},async t=>{
+ if(!runtime){
+   if(required)assert.fail("Container erforderlich");
+   t.skip("Container-Laufzeit fehlt");return;
+ }
+ const {parent,source,git}=repository();
+ try{
+   writeFileSync(join(source,"package.json"),JSON.stringify({type:"module",scripts:{test:"node --test tests/cart.test.js",build:"node --check src/cart.js"}}));
+   git("add",".");git("-c","user.name=Fixture","-c","user.email=fixture@example.org","commit","-qm","build");
+   const worker=createWorker({clone:localClone(source),runtimes:[runtime],router:{
+    async complete(prompt,local){
+     assert.ok(local);
+     const data=JSON.parse(prompt.slice(prompt.indexOf("{")));
+     return {model:"fixture",provider:"fixture",content:JSON.stringify(data.file==="tests/cart.test.js"?
+        {before:"});",after:'});\ntest("Einzelpreis",()=>assert.equal(total([{price:8}]),8));'}:
+        {before:"item.price, 10)",after:"item.price, 0)"})}
+    }
+   }});
+   const r=start("https://github.com/fixture/cart",false,false);
+   r.goal="Repariere src/cart.js und ergänze tests/cart.test.js";r.queue=[0,3];r.maxRepairs=0;
+   while(r.queue.length)await step(r,worker);
+   const v=r.artifacts.at(-1)!.content;
+   assert.equal(v.baselineStatus,"FAILED",String(v.message));
+   assert.equal(v.buildStatus,"PASSED",String(v.message));
+   assert.equal(v.loopState,"PASSED");assert.equal(v.testsPassed,true);
+   assert.equal(git("status","--porcelain").toString(),"");
+ }finally{rmSync(parent,{recursive:true,force:true})}
+});

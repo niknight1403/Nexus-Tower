@@ -32,7 +32,7 @@ export async function q(sql: string, ...args: unknown[]) {
 export async function current(): Promise<Run | undefined> {
   if (!db) return undefined;
   return (
-    await q("select state from checkpoints order by created_at desc limit 1")
+    await q("select state from checkpoints order by coalesce(state->'events'->0->>'timestamp',created_at::text) desc limit 1")
   )[0]?.state;
 }
 export async function save(r: Run) {

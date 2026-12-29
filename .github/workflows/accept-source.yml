@@ -1,7 +1,7 @@
-name: NexusTower source acceptance and gated preview
+name: NexusTower · unabhängige Quellen- und Geräteabnahme
 on:
   push:
-    branches: [main, dot/nexus-consolidation, dot/nexus-release052, release/nexus-052-preview]
+    branches: [main, candidate/nexus-061]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -9,6 +9,10 @@ permissions:
   contents: read
 jobs:
   verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +47,10 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose NexusTower-0.5.1-preview.apk
           # Historical APK is checked against its own immutable hash above, not the new bundle.
   emulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        pass: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 23
     steps:
@@ -109,18 +117,18 @@ jobs:
           test -n "$old_before"
           adb install "$RUNNER_TEMP/NexusTower-ci.apk"
           adb shell pm path de.niknight.nexustower.preview | grep '^package:'
-          adb shell pm path de.niknight.nexustower.preview052 | grep '^package:'
+          adb shell pm path de.niknight.nexustower.rc061 | grep '^package:'
           test "$old_before" = "$(adb shell dumpsys package de.niknight.nexustower.preview | grep -E 'versionCode=|versionName=')"
-          echo 'PASS 0.5.1 and 0.5.2 are coinstalled with unchanged old version.'
+          echo 'PASS 0.5.1 and 0.6.1 RC are coinstalled with unchanged old version.'
           for pass in 1 2; do
-            adb shell am force-stop de.niknight.nexustower.preview052
-            adb shell am start -W -n de.niknight.nexustower.preview052/de.niknight.nexustower.MainActivity
+            adb shell am force-stop de.niknight.nexustower.rc061
+            adb shell am start -W -n de.niknight.nexustower.rc061/de.niknight.nexustower.MainActivity
             # A fixed 8s delay caused an actual false-negative immediately after
             # a successful cold launch. Wait for observed exact app focus, not time.
             focused=0
             for retry in {1..20}; do
               focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
-              if [[ "$focus" == *'de.niknight.nexustower.preview052/de.niknight.nexustower.MainActivity'* ]]; then
+              if [[ "$focus" == *'de.niknight.nexustower.rc061/de.niknight.nexustower.MainActivity'* ]]; then
                 focused=1; printf '%s\n' "$focus"; break
               fi
               sleep 2
@@ -129,10 +137,10 @@ jobs:
               echo 'Exact candidate focus not observed after 40 seconds'
               adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
               adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' || true
-              adb shell pidof de.niknight.nexustower.preview052 || true
+              adb shell pidof de.niknight.nexustower.rc061 || true
               exit 1
             fi
-            adb shell pidof de.niknight.nexustower.preview052
+            adb shell pidof de.niknight.nexustower.rc061
             for retry in {1..10}; do
               adb shell rm -f /sdcard/view.xml
               adb shell uiautomator dump /sdcard/view.xml || true
@@ -158,7 +166,7 @@ jobs:
               sleep 2
             done
             grep -q 'Integrator' /tmp/open.xml
-            adb shell pidof de.niknight.nexustower.preview052
+            adb shell pidof de.niknight.nexustower.rc061
             echo "Android launch and studio pass $pass"
           done
 
@@ -178,53 +186,60 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4331/api/tower/state)" = 401
           echo "Authenticated Android session and live SSE verified"
           kill -TERM "$usb"
-          # Copy only the exact verified, installed binary, not signing material.
-          mkdir -p "$RUNNER_TEMP/nexus-release"
-          cp "$RUNNER_TEMP/NexusTower-ci.apk" "$RUNNER_TEMP/nexus-release/NexusTower-0.5.2-preview.apk"
-          cp dist/NexusTower.html "$RUNNER_TEMP/nexus-release/NexusTower.html"
-          cp releases/NOTES-052.md "$RUNNER_TEMP/nexus-release/NOTES-052.md"
-          cd "$RUNNER_TEMP/nexus-release"
-          sha256sum NexusTower-0.5.2-preview.apk NexusTower.html NOTES-052.md > SHA256SUMS-052
-          printf 'source=%s\nrun=%s\npackage=de.niknight.nexustower.preview052\nversionCode=7\nversionName=0.5.2-preview\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > PROVENANCE-052.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs NexusTower-0.5.2-preview.apk >> PROVENANCE-052.txt
-      - name: Retain verified release candidate only on explicit release branch
-        if: github.event_name == 'push' && github.ref == 'refs/heads/release/nexus-052-preview'
-        uses: actions/upload-artifact@v4
+          wait "$usb" || true
+          for retry in {1..20}; do
+            if ! curl -s -o /dev/null --max-time 1 http://127.0.0.1:4331/api/tower/state; then break; fi
+            sleep 1
+          done
+          if curl -s -o /dev/null --max-time 1 http://127.0.0.1:4331/api/tower/state; then exit 1; fi
+          adb shell am force-stop de.niknight.nexustower.rc061
+          node apps/android/connect.mjs > /tmp/usb2.log 2>&1 &
+          usb=$!
+          connected=0
+          for retry in {1..24}; do
+            sleep 2
+            kill -0 "$usb"
+            adb shell rm -f /sdcard/device.xml
+            adb shell uiautomator dump /sdcard/device.xml || true
+            adb exec-out cat /sdcard/device.xml > /tmp/device.xml || true
+            if grep -q 'API VERBUNDEN' /tmp/device.xml; then connected=1; break; fi
+          done
+          test "$connected" = 1
+          kill -TERM "$usb"
+          echo "USB session renewed"
+          mkdir -p "$RUNNER_TEMP/candidate"
+          cp "$RUNNER_TEMP/NexusTower-ci.apk" "$RUNNER_TEMP/candidate/NexusTower-0.6.1-rc.1.apk"
+          cp dist/NexusTower.html "$RUNNER_TEMP/candidate/"
+          cd "$RUNNER_TEMP/candidate"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging NexusTower-0.6.1-rc.1.apk > manifest.txt
+          grep -F "package: name='de.niknight.nexustower.rc061' versionCode='8' versionName='0.6.1-rc.1'" manifest.txt
+          sha256sum *.apk *.html > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > source.txt
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/candidate/nexus-061'
         with:
-          name: nexus-052-verified
-          path: ${{ runner.temp }}/nexus-release/
+          name: nexus-061-verified-${{ matrix.pass }}
+          path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
-          retention-days: 1
-  publish:
-    needs: [verify, emulator]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/release/nexus-052-preview'
+          retention-days: 7
+  inference:
+    if: github.ref == 'refs/heads/candidate/nexus-061'
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-node@v4
         with:
-          name: nexus-052-verified
-          path: release-candidate
-      - name: Independently verify exact tested package and publish preview
+          node-version: 24
+      - name: Local CPU inference without cloud credentials
         env:
-          GH_TOKEN: ${{ github.token }}
+          OLLAMA_MODEL: qwen2.5-coder:0.5b
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
-          cd release-candidate
-          sha256sum -c SHA256SUMS-052
-          grep -Fx "source=$GITHUB_SHA" PROVENANCE-052.txt
-          grep -Fx "run=$GITHUB_RUN_ID" PROVENANCE-052.txt
-          grep -Fx 'package=de.niknight.nexustower.preview052' PROVENANCE-052.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs NexusTower-0.5.2-preview.apk | tee "$RUNNER_TEMP/nexus-publish-signature.txt"
-          grep -F 'Signer #1 certificate SHA-256 digest:' PROVENANCE-052.txt > "$RUNNER_TEMP/nexus-expected-certificate.txt"
-          grep -F 'Signer #1 certificate SHA-256 digest:' "$RUNNER_TEMP/nexus-publish-signature.txt" | cmp - "$RUNNER_TEMP/nexus-expected-certificate.txt"
-          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 NexusTower-0.5.2-preview.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging NexusTower-0.5.2-preview.apk | grep -F "package: name='de.niknight.nexustower.preview052' versionCode='7' versionName='0.5.2-preview'"
-          unzip -p NexusTower-0.5.2-preview.apk assets/index.html | cmp - NexusTower.html
-          cmp NexusTower.html ../dist/NexusTower.html
-          gh release create v0.5.2-preview NexusTower-0.5.2-preview.apk NexusTower.html SHA256SUMS-052 PROVENANCE-052.txt --target "$GITHUB_SHA" --prerelease --title 'NexusTower OS 0.5.2 · Preview' --notes-file NOTES-052.md
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama:latest
+          trap 'docker rm -f ollama' EXIT
+          for retry in {1..25}; do curl -fsS http://127.0.0.1:11434/api/tags && break; sleep 2; done
+          docker exec ollama ollama pull "$OLLAMA_MODEL"
+          node tests/live-model.mjs

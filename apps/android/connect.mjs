@@ -31,7 +31,7 @@ try {
  adb("reverse","--no-rebind",socket,socket);connected=true;
  // Do not log adb's arguments or stdout, including on failure.
  try {
- const out=adb("shell","am","start","-S","-n","de.niknight.nexustower.preview052/de.niknight.nexustower.MainActivity","--es","nexus_session",session);
+ const out=adb("shell","am","start","-S","-n","de.niknight.nexustower.rc061/de.niknight.nexustower.MainActivity","--es","nexus_session",session);
  if(out.includes("Error"))throw Error();
  }catch{throw Error("NexusTower Preview konnte nicht gestartet werden. APK prüfen.")}
  console.log("USB-Sitzung aktiv. Strg+C beendet die Verbindung.");

@@ -1,3 +1,5 @@
+import {toolCheck} from "./toolCheck.ts";
+import {control} from "./control.ts";
 import {allowDevice} from "./device.ts";
 import {studioAnswer} from "./studioAnswer.ts";
 import {Router,discoverLocal} from "../../../packages/llm-router/src/router.ts";
@@ -248,10 +250,39 @@ void discoverLocal();
 app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  const prompt=req.body?.prompt;
  if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3500)return rep.code(400).send({error:"Ungültiger Prompt"});
- try{return await studioAnswer(prompt, studioRouter, active)}
+ try{return await studioAnswer(prompt, studioRouter, await runFor(req))}
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
 app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
+app.post(root+"tools/check",async(req,rep)=>{
+ if(auth)return rep.code(403).send({error:"Werkzeugprüfung nur im lokalen Einzelbetrieb"});
+ return await toolCheck();
+});
+app.get(root+"history",async(req)=>{
+ const rows=await queryFor(req)(`select trace_id as trace,revision,state->>'githubUrl' as repo,
+ state->'events'->0->>'timestamp' as time,state->'artifacts'->0->'content'->>'sha' as sha,
+ (state->'paused') is not null as paused from checkpoints where state->>'demo'='false' order by time desc limit 30`);
+ return rows;
+});
+let pauseAfter="";
+app.post<{Body:{action:string;trace:string;revision:number}}>(root+"control",async(req,rep)=>{
+ if(auth)return rep.code(403).send({error:"Laufsteuerung nur im lokalen Einzelbetrieb"});
+ const {action,trace,revision}=req.body??{};
+ if(typeof trace!=="string"||!Number.isSafeInteger(revision)||!["open","pause","resume"].includes(action))return rep.code(400).send({error:"Ungültige Aktion"});
+ if(action==="pause"&&(active?.traceId!==trace||active.revision!==revision||active.demo||!active.queue.length))
+   return rep.code(409).send({error:"Lauf geändert. Bitte aktuellen Schritt prüfen."});
+ if(busy&&action==="pause"&&active?.traceId===trace){
+   pauseAfter=trace;return rep.code(202).send({pending:true});
+ }
+ if(busy||action!=="pause"&&active?.queue.length)return rep.code(409).send({error:"Aktiver Lauf"});
+ busy=true;
+ try{
+  const saved=(await q("select state from checkpoints where trace_id=$1",trace))[0]?.state;
+  if(!saved)throw Error();
+  await commit(control(saved,action,revision));return {trace,action};
+ }catch{return rep.code(409).send({error:"Checkpoint geändert oder Aktion nicht möglich"})}
+ finally{busy=false}
+});
 app.get(root + "state", async (req) => (await runFor(req)) ?? null);
 app.post(root + "revenue", async (req, rep) => {
   try {
@@ -277,7 +308,7 @@ app.get(root + "events/stream", async (req, rep) => {
     "X-Accel-Buffering": "no",
   });
   const send = () => {
-    void runFor(req).then((run) => s.write("data: " + JSON.stringify(run ?? null) + "\n\n"));
+    void runFor(req).then((run) => s.write("data: " + JSON.stringify(run ?? null) + "\n\n")).catch(()=>s.end());
   };
   stream.on("state", send);
   send();
@@ -306,6 +337,7 @@ for (const kind of ["ingest", "swarm", "apex"])
     Body: {
       githubUrl: string;
       goal?: string;
+      expectedSha?:string;
       maxRepairs?: number;
       autopilot: boolean;
       demo: boolean;
@@ -333,6 +365,8 @@ for (const kind of ["ingest", "swarm", "apex"])
             throw Error();
           r = start(b.githubUrl, b.demo === true, b.autopilot === true);
           if (!r.demo) {
+            if(b.expectedSha!==undefined&& (typeof b.expectedSha!=="string"||! /^(?:[a-f0-9]{40})$/.test(b.expectedSha)))throw Error();
+            r.expectedSha=b.expectedSha;
             r.goal = b.goal?.trim();
             r.maxRepairs = repairLimit(b.maxRepairs);
           }
@@ -361,7 +395,12 @@ for (const kind of ["ingest", "swarm", "apex"])
       }
     },
   );
+async function applyPause(){
+ if(pauseAfter&&pauseAfter===active?.traceId&&active.queue.length)await commit(control(active,"pause",active.revision));
+ pauseAfter="";
+}
 async function run() {
+  if(pauseAfter)await applyPause();
   if (!active?.queue.length) return;
   const r = structuredClone(active);
   if (r.events[0].status !== "RUNNING") {
@@ -395,6 +434,7 @@ async function tick() {
             await run();
         });
       else await run();
+      if(pauseAfter)await applyPause();
     } catch {
       console.error("Worker oder Outbox gestört");
     } finally {

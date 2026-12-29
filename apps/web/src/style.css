@@ -256,3 +256,33 @@ details { padding: 12px; }
 .studio a{color:#61e5ff}
 .studio textarea{display:block;color:#e0f5ff;background:#060f19;border:1px solid #286478;border-radius:12px;padding:12px;font-size:15px;margin:10px 0}
 .studio [role=log] p{white-space:pre-wrap;padding:10px;background:#102338;border-radius:12px}
+
+/* Projekt- und Chatansicht */
+main { overflow-wrap:anywhere; }
+.hero.my-5 { min-height:110px; margin:14px 0; padding:16px 19px; background:linear-gradient(112deg,#112439,#0d2634 60%,#1d213e); }
+.hero h2 {margin:3px 0;line-height:1.16}
+.hero p {max-width:65%;margin:5px 0 0}
+.spire {height:95%;top:3%;opacity:.85}
+.project {background:#0d192b;padding:16px}
+.project input {font-size:16px;letter-spacing:-.3px}
+.project p {line-height:1.45;margin-bottom:0}
+.studio summary, #tower>summary {font-size:16px;line-height:1.4;font-weight:650;}
+.studio .project-id {font:13px ui-monospace,monospace;color:#8ceaff}
+.studio [role=log] p {color:#dae9f7;line-height:1.6}
+.studio [role=log] p:first-child {background:#1b3050}
+.compose {display:grid;grid-template-columns:1fr auto;align-items:end;gap:12px;margin:12px 0}
+.compose textarea {width:100%;margin:0;resize:vertical;font-size:16px;}
+.studio a.export {padding:10px;}
+#tower {padding:0; border:0;background:transparent}
+#tower>summary {padding:14px;background:#102338;border:1px solid var(--line);border-radius:14px;margin-bottom:12px}
+#tower aside {border-radius:15px}
+.history button {display:block;width:100%;margin:6px 0;text-align:left;}
+.studio button {font-size:14px}
+@media(max-width:640px){
+ .compose{grid-template-columns:1fr}
+ .hero.my-5 {min-height:98px;padding:13px 15px}
+ .studio,.project {padding:13px}
+ .studio textarea {font-size:16px}
+ .project input {font-size:16px}
+ .studio .flex button{flex:1 1 43%;padding:7px}
+}

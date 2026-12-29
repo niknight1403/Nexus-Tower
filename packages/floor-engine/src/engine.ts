@@ -52,6 +52,8 @@ export interface Run extends FloorRunContext {
   goal?: string;
   maxRepairs?: number;
   queue: FloorId[];
+  paused?: FloorId[];
+  expectedSha?: string;
   events: TowerEventEnvelope[];
   artifacts: ProjectArtifact[];
   proposals: SwarmProposal[];
@@ -102,7 +104,7 @@ export function vote(r: Run, id: string, approve: boolean) {
   const item =
     r.proposals.find((p) => p.id === id) ??
     (r.decision?.id === id ? r.decision : undefined);
-  if (!item || item.status !== "PENDING" || r.queue.length)
+  if (r.paused || !item || item.status !== "PENDING" || r.queue.length)
     throw Error("Freigabe nicht mehr offen");
   item.status = approve ? "APPROVED" : "REJECTED";
   const apex = item === r.decision;
@@ -163,7 +165,7 @@ export async function step(
   const name = r.githubUrl.split("/").pop()!.trim();
   const plan = r.decision?.rationale;
   try {
-    if (handler && !r.demo) { out = await handler(r); } else if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content); } else if (!executableFloors.has(i)) {
+    if (handler && !r.demo && i!==5 && i!==46) { out = await handler(r); } else if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content); } else if (!executableFloors.has(i)) {
       r.queue = [];
       out = { blocked: true, message: "Etage nicht implementiert; kein Worker ausgeführt." };
     } else if (r.demo && (i === 9 || i === 10)) {
@@ -269,6 +271,7 @@ export async function step(
         ][i],
       };
     else throw Error("Worker fehlt");
+    if(!r.demo && handler && (i===5 || i===46)) out={...await handler(r),...out};
     if (!r.demo && (i === 3 || i === 9 || i === 10)) advance(r, i, out);
     const content = JSON.stringify(out);
     const checksumSha256 = Array.from(

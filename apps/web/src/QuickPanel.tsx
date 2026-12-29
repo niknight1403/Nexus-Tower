@@ -1,41 +1,21 @@
-import React, { useState } from "react";
-import { quickCheck } from "./quickcheck.ts";
-export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
-  const [url, setUrl] = useState("https://github.com/niknight1403/Nexus-Tower");
-  const [report, setReport] =
-    useState<Awaited<ReturnType<typeof quickCheck>>>();
-  const [busy, lock] = useState(false),
-    [error, fail] = useState("");
-  async function check() {
-    lock(true);
-    fail("");
-    setReport(undefined); onPaths(undefined);
-    try {
-      const result=await quickCheck(url); setReport(result); onPaths(result.paths);
-    } catch (e) {
-      fail(
-        e instanceof Error && e.name === "Error"
-          ? e.message
-          : "GitHub nicht erreichbar. Internetverbindung prüfen.",
-      );
-    } finally {
-      lock(false);
-    }
-  }
+import React from "react";
+
+import type { Snapshot } from "./report.ts";
+export function QuickPanel({url,setUrl,report,check,busy,error}:{
+url:string;setUrl:(v:string)=>void;report?:Snapshot;check:()=>void;busy:boolean;error:string;
+}) {
   return (
-    <section className="mb-3">
-      <small>E　/　GITHUB · LESEZUGRIFF</small>
+    <section className="mb-3 project">
+      <small>01　/　GITHUB · LESEZUGRIFF</small>
       <h4>Repository prüfen</h4>
-      <input
+      <input autoComplete="off" autoCapitalize="off" spellCheck={false}
         aria-label="Öffentliche GitHub-URL"
         type="url"
-        disabled={busy}
         className="w-full my-2"
         value={url}
         onChange={(e) => {
           setUrl(e.target.value);
-          setReport(undefined); onPaths(undefined);
-          fail("");
+
         }}
       />
       <button
@@ -46,8 +26,7 @@ export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
         {busy ? "Dateibaum laden …" : "Schnellprüfung starten ↗"}
       </button>
       <p className="mt-2">
-        Öffentliche Projekte · GitHub-Dateinamen, Projektinfos und Workflow zum exakten Commit.
-        Keine Tokens, keine Änderungen. KI-Patches und Tests benötigen die Serverversion.
+        Öffentliche Projekte · Liest Dateinamen und CI über GitHub.
       </p>
       <div role="status">
         {error}
