@@ -47,8 +47,13 @@ jobs:
             adb shell am start -W -n de.niknight.nexustower/.MainActivity
             sleep 8
             adb shell dumpsys window | grep -E 'mCurrentFocus.*de.niknight.nexustower'
-            adb shell uiautomator dump /sdcard/view.xml
-            adb exec-out cat /sdcard/view.xml > /tmp/view.xml
+            for retry in {1..10}; do
+              adb shell rm -f /sdcard/view.xml
+              adb shell uiautomator dump /sdcard/view.xml || true
+              adb exec-out cat /sdcard/view.xml > /tmp/view.xml || true
+              if grep -q Entwicklungsstudio /tmp/view.xml; then break; fi
+              sleep 2
+            done
             python3 - <<'PY'
           import xml.etree.ElementTree as ET,re,subprocess
           nodes=list(ET.parse('/tmp/view.xml').iter('node'))
@@ -59,8 +64,13 @@ jobs:
           subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
           PY
             sleep 2
-            adb shell uiautomator dump /sdcard/open.xml
-            adb exec-out cat /sdcard/open.xml > /tmp/open.xml
+            for retry in {1..6}; do
+              adb shell rm -f /sdcard/open.xml
+              adb shell uiautomator dump /sdcard/open.xml || true
+              adb exec-out cat /sdcard/open.xml > /tmp/open.xml || true
+              if grep -q Integrator /tmp/open.xml; then break; fi
+              sleep 2
+            done
             grep -q 'Integrator' /tmp/open.xml
             adb shell pidof de.niknight.nexustower
             echo "Android launch and studio pass $pass"
