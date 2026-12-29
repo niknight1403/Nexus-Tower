@@ -24,11 +24,17 @@ jobs:
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
           sdkmanager 'system-images;android-35;google_apis;x86_64' emulator platform-tools
-          echo no | avdmanager create avd --name NexusQA --package 'system-images;android-35;google_apis;x86_64' --device pixel_6
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME/NexusQA.avd"
+          printf "path=%s/NexusQA.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/NexusQA.ini"
+          printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=2048 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
+          emulator -list-avds | grep NexusQA
           emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics > /tmp/emu.log 2>&1 &
           pid=$!
           trap 'tail -20 /tmp/emu.log; kill "$pid" || true' EXIT
-          timeout 160 adb wait-for-device
+          sleep 5
+          kill -0 "$pid"
+          timeout 90 adb wait-for-device
           for i in {1..120}; do
             if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
             sleep 2
