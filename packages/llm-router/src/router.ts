@@ -69,6 +69,7 @@ export class Router {
     key: string,
     prompt: string,
     timeoutMs: number,
+    format?: "edit" | "exact",
   ) {
     const s = this.circuits.get(provider) ?? { busy: false, until: 0, errors: 0 };
     const res = await fetch(url, {
@@ -86,7 +87,9 @@ export class Router {
         ...(key
           ? { max_tokens: 700 }
           : {
+              ...(format==="edit"?{format:{type:"object",properties:{before:{type:"string"},after:{type:"string"}},required:["before","after"],additionalProperties:false}}:{}),
               options: {
+                ...(format?{temperature:0,seed:42}:{}),
                 num_predict: 1200,
                 num_thread: Math.max(
                   1,
@@ -113,7 +116,7 @@ export class Router {
     s.until = 0;
     return { provider, model, content };
   }
-  async complete(prompt: string, localOnly = false) {
+  async complete(prompt: string, localOnly = false, format?: "edit" | "exact") {
     for (const [provider, url, model, key] of this.routeList(localOnly)) {
       const s = this.circuits.get(provider) ?? {
         busy: false,
@@ -131,6 +134,7 @@ export class Router {
           key,
           prompt,
           localOnly ? 90000 : 25000,
+          format,
         );
       } catch {
         if (++s.errors >= 3 || s.until)

@@ -235,9 +235,11 @@ jobs:
           node-version: 24
       - name: Local CPU inference without cloud credentials
         env:
-          OLLAMA_MODEL: qwen2.5-coder:0.5b
+          OLLAMA_MODEL: qwen2.5-coder:3b
         run: |
           set -euo pipefail
+          npm ci --no-fund --no-audit
+          docker pull node:22-alpine
           docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama:latest
           trap 'docker rm -f ollama' EXIT
           for retry in {1..25}; do curl -fsS http://127.0.0.1:11434/api/tags && break; sleep 2; done
