@@ -1,0 +1,152 @@
+name: NexusTower source acceptance (no publication)
+on:
+  push:
+    branches: [main, dot/nexus-consolidation]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Verify source, mandatory tests and deterministic web bundle
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          docker pull node:22-alpine
+          git clone --no-checkout https://github.com/niknight1403/free-route-hunter.git "$RUNNER_TEMP/frh"
+          git -C "$RUNNER_TEMP/frh" checkout --detach 2d1227ae8d2360f74867d076e9333b41acaa18e8
+          FRH_SOURCE_DIR="$RUNNER_TEMP/frh" NEXUSTOWER_REQUIRE_SANDBOX_TEST=1 npm test
+          npm run build
+          git diff --exit-code -- dist
+          for pass in 1 2; do
+            CHROME="$(command -v google-chrome)" bash tests/server-ui.sh
+            echo "Independent web/server acceptance pass $pass"
+          done
+          javac -d "$RUNNER_TEMP" tests/projects/dateiagent/src/File{Policy,Analysis}.java tests/android/FileAnalysisTest.java
+          java -cp "$RUNNER_TEMP" FileAnalysisTest
+          cd releases
+          sha256sum -c SHA256SUMS-051
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose NexusTower-0.5.1-preview.apk
+          unzip -p NexusTower-0.5.1-preview.apk assets/index.html | cmp - ../dist/NexusTower.html
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Build new APK from exact checkout (ephemeral CI key, no publication)
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- dist releases
+          umask 077
+          signing=$(mktemp -d "$RUNNER_TEMP/nexus-signing.XXXXXX")
+          trap 'rm -rf "$signing"' EXIT
+          export KEYSTORE="$signing/test.p12" PASSFILE="$signing/pass"
+          openssl rand -hex 24 > "$PASSFILE"
+          keytool -genkeypair -alias nexus-ci -keyalg RSA -keysize 2048 -validity 30 -storetype PKCS12 -keystore "$KEYSTORE" -storepass:file "$PASSFILE" -keypass:file "$PASSFILE" -dname 'CN=NexusTower CI test only' >/dev/null
+          export NEXUS_APK_OUTPUT="$RUNNER_TEMP/NexusTower-ci.apk"
+          bash apps/android/build.sh
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$NEXUS_APK_OUTPUT"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$NEXUS_APK_OUTPUT"
+          unzip -p "$NEXUS_APK_OUTPUT" assets/index.html | cmp - dist/NexusTower.html
+          git diff --exit-code -- dist releases
+          sha256sum "$NEXUS_APK_OUTPUT"
+      - name: Android 35 cold launch and studio
+        timeout-minutes: 13
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
+          sdkmanager 'system-images;android-35;google_apis;x86_64' emulator platform-tools
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME/NexusQA.avd"
+          printf "path=%s/NexusQA.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/NexusQA.ini"
+          printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=2048 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
+          emulator -list-avds | grep NexusQA
+          emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics > /tmp/emu.log 2>&1 &
+          pid=$!
+          trap 'tail -20 /tmp/emu.log; kill "$pid" || true' EXIT
+          sleep 5
+          kill -0 "$pid"
+          timeout 90 adb wait-for-device
+          for i in {1..120}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep 1
+          adb shell input keyevent 82
+          adb install "$RUNNER_TEMP/NexusTower-ci.apk"
+          for pass in 1 2; do
+            adb shell am force-stop de.niknight.nexustower.preview
+            adb shell am start -W -n de.niknight.nexustower.preview/de.niknight.nexustower.MainActivity
+            sleep 8
+            adb shell dumpsys window | grep -E 'mCurrentFocus.*de.niknight.nexustower'
+            for retry in {1..10}; do
+              adb shell rm -f /sdcard/view.xml
+              adb shell uiautomator dump /sdcard/view.xml || true
+              adb exec-out cat /sdcard/view.xml > /tmp/view.xml || true
+              if grep -q Entwicklungsstudio /tmp/view.xml; then break; fi
+              sleep 2
+            done
+            python3 - <<'PY'
+          import xml.etree.ElementTree as ET,re,subprocess
+          nodes=list(ET.parse('/tmp/view.xml').iter('node'))
+          labels=lambda n:n.get("text","")+" "+n.get("content-desc","")
+          print([labels(n)[:90] for n in nodes][:40])
+          el=next(n for n in nodes if "Entwicklungsstudio" in labels(n))
+          x,y,r,b=map(int,re.findall(r'\d+',el.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
+          PY
+            sleep 2
+            for retry in {1..6}; do
+              adb shell rm -f /sdcard/open.xml
+              adb shell uiautomator dump /sdcard/open.xml || true
+              adb exec-out cat /sdcard/open.xml > /tmp/open.xml || true
+              if grep -q Integrator /tmp/open.xml; then break; fi
+              sleep 2
+            done
+            grep -q 'Integrator' /tmp/open.xml
+            adb shell pidof de.niknight.nexustower.preview
+            echo "Android launch and studio pass $pass"
+          done
+
+          export DATA_DIR="$RUNNER_TEMP/tower-usb"
+          node apps/android/connect.mjs > /tmp/usb.log 2>&1 &
+          usb=$!
+          for retry in {1..20}; do
+            if ! kill -0 "$usb"; then cat /tmp/usb.log; exit 1; fi
+            sleep 2
+            adb shell rm -f /sdcard/device.xml
+            adb shell uiautomator dump /sdcard/device.xml || true
+            adb exec-out cat /sdcard/device.xml > /tmp/device.xml || true
+            if grep -q 'API VERBUNDEN' /tmp/device.xml; then break; fi
+          done
+          cat /tmp/usb.log
+          grep -q 'API VERBUNDEN' /tmp/device.xml
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4331/api/tower/state)" = 401
+          echo "Authenticated Android session and live SSE verified"
+          kill -TERM "$usb"
