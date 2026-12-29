@@ -1,4 +1,4 @@
-# Deployment-Leitfaden · NexusTower OS (`0.6.1`)
+# Deployment-Leitfaden · NexusTower OS (`0.6.2`)
 
 Dieser Leitfaden fasst alle vorbereiteten Wege für den Betrieb zusammen. Geheimnisse, Zertifikate, Keystores und Ziel-Serverdaten gehören niemals in das Repository.
 
@@ -98,7 +98,7 @@ Die CI erzeugt ausschließlich kurzzeitig signierte Prüfkandidaten (`accept-sou
 export ANDROID_HOME=/opt/android-sdk
 export KEYSTORE=/sicherer/pfad/nexustower-release.p12
 export PASSFILE=/sicherer/pfad/keystore.pass
-export NEXUS_APK_OUTPUT=/sicherer/pfad/NexusTower-0.6.1.apk
+export NEXUS_APK_OUTPUT=/sicherer/pfad/NexusTower-0.6.2.apk
 bash apps/android/build.sh
 ```
 

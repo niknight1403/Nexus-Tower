@@ -74,7 +74,7 @@ export function SprintsPanel({offline}: {offline: boolean}) {
     }, "Auftrag angelegt. Freigabe bleibt geschlossen, bis ein Entwurf geprüft ist.");
   const checkRelease = () =>
     run(async () => {
-      setRelease(await call("releases", {version: "0.6.1"}));
+      setRelease(await call("releases", {version: "0.6.2"}));
     }, "Release-Prüfung erstellt.");
 
   return (

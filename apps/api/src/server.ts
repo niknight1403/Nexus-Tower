@@ -542,15 +542,25 @@ function loginPage(oidcEnabled: boolean) {
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NexusTower OS · Anmeldung</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07090d;color:#eef2f7;font-family:system-ui,-apple-system,sans-serif;padding:16px}
-.card{width:100%;max-width:380px;background:#0e131b;border:1px solid #222b38;border-radius:16px;padding:24px;box-sizing:border-box}
-h1{margin:0 0 6px;font-size:20px}p{margin:0 0 18px;font-size:13px;color:#98a4b5}
-label{display:block;font-size:12px;color:#b8c3d1;margin:12px 0 4px}
-input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #2a3444;background:#080b10;color:#eef2f7;font-size:14px}
-button,.btn-alt{display:block;width:100%;box-sizing:border-box;text-align:center;margin-top:16px;padding:11px;border-radius:10px;border:0;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none}
-button{background:#3b82f6;color:#fff}.btn-alt{background:#18212f;color:#d6e0ec;border:1px solid #2a3444}
-#err{margin-top:12px;font-size:13px;color:#f87171;min-height:18px}
-</style></head><body><main class="card"><h1>NexusTower OS</h1><p>Anmeldung erforderlich, um auf Server und Steuerung zuzugreifen.</p>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(640px 420px at 15% 10%,rgba(45,212,191,.18),transparent 65%),radial-gradient(580px 420px at 88% 18%,rgba(139,92,246,.2),transparent 62%),radial-gradient(520px 380px at 50% 95%,rgba(56,189,248,.14),transparent 68%),#0b1020;color:#eef4ff;font-family:Inter,system-ui,-apple-system,sans-serif;padding:20px}
+.card{width:100%;max-width:400px;background:rgba(15,23,42,.66);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(186,230,253,.18);border-radius:22px;padding:28px 26px;box-shadow:0 24px 60px rgba(3,8,20,.65),inset 0 1px 0 rgba(255,255,255,.1)}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.spire{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:linear-gradient(135deg,rgba(45,212,191,.2),rgba(139,92,246,.24));border:1px solid rgba(125,211,252,.32);flex-shrink:0}
+h1{margin:0;font-size:20px;letter-spacing:-.02em;font-weight:700}
+.ver{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:#7dd3fc;letter-spacing:.04em;text-transform:uppercase;margin-top:2px}
+.ver::before{content:"";width:6px;height:6px;border-radius:99px;background:#2dd4bf;box-shadow:0 0 8px #2dd4bf}
+p{margin:0 0 18px;font-size:13px;line-height:1.5;color:#9fb2cc}
+label{display:block;font-size:12px;font-weight:500;color:#c7d6ea;margin:14px 0 6px}
+input{width:100%;padding:11px 13px;border-radius:12px;border:1px solid rgba(148,197,255,.22);background:rgba(8,14,28,.72);color:#eef4ff;font-size:14px;outline:none;transition:border-color .18s,box-shadow .18s}
+input:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+button,.btn-alt{display:block;width:100%;text-align:center;margin-top:18px;padding:12px;border-radius:12px;border:0;font-weight:650;font-size:14px;cursor:pointer;text-decoration:none;transition:transform .14s,filter .14s}
+button{background:linear-gradient(135deg,#2dd4bf,#38bdf8 55%,#8b5cf6);color:#06101e;box-shadow:0 8px 24px rgba(56,189,248,.28)}
+button:hover,.btn-alt:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.btn-alt{margin-top:10px;background:rgba(30,41,66,.72);color:#dce8f8;border:1px solid rgba(148,197,255,.22)}
+#err{margin-top:12px;font-size:13px;color:#fb7185;min-height:18px}
+@media (prefers-reduced-motion:reduce){button,.btn-alt,input{transition:none}}
+</style></head><body><main class="card"><div class="brand"><div class="spire" aria-hidden="true"><svg width="20" height="22" viewBox="0 0 20 22" fill="none"><path d="M10 1L18 6V16L10 21L2 16V6L10 1Z" stroke="#5eead4" stroke-width="1.5" fill="rgba(56,189,248,0.16)"/><path d="M10 1V21M2 6L10 11L18 6" stroke="#c4b5fd" stroke-width="1.1"/></svg></div><div><h1>NexusTower OS</h1><span class="ver">0.6.2 · Aurora-Glass</span></div></div><p>Anmeldung erforderlich, um auf Server und Steuerung zuzugreifen.</p>
 <form id="f"><label for="e">E-Mail</label><input id="e" type="email" autocomplete="username" required>
 <label for="p">Passwort</label><input id="p" type="password" autocomplete="current-password" required>
 <button type="submit">Anmelden</button>${oidcBlock}<div id="err" role="alert"></div></form>

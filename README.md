@@ -1,4 +1,4 @@
-> **Release 0.6.1** · [Release-Hinweise, Installation und Grenzen](releases/NOTES-061.md) · Live (Render Free Tier): [nexustower-m6tf.onrender.com](https://nexustower-m6tf.onrender.com). Die nachfolgende Anleitung beschreibt die frühere Preview.
+> **Release 0.6.2** · [Release-Hinweise, Installation und Grenzen](releases/NOTES-062.md) · Live (Render Free Tier): [nexustower-m6tf.onrender.com](https://nexustower-m6tf.onrender.com). Die nachfolgende Anleitung beschreibt die frühere Preview.
 > **Deployment-Leitfaden** · [docs/deployment.md](docs/deployment.md) · Konfigurationsvorlage: [`.env.example`](.env.example) · Vorabprüfung: `npm run deploy:check`.
 
 # NexusTower OS · 0.6.0 Preview
