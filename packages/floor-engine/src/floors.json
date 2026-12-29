@@ -10,7 +10,8 @@
       "git_clone",
       "github_api",
       "fs_tree",
-      "sbom_scan"
+      "sbom_scan",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite GitHub-Lobby. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -38,7 +39,8 @@
     "allowedTools": [
       "repo_read",
       "static_analysis",
-      "artifact_write"
+      "artifact_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Architektur & UX-Audit. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -53,7 +55,8 @@
       "repo_read",
       "patch_apply",
       "sandbox_exec",
-      "git_pr"
+      "git_pr",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Feature-Synthese. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -68,23 +71,26 @@
       "artifact_read",
       "seo_gen",
       "content_draft",
-      "campaign_plan"
+      "campaign_plan",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Growth & Reichweite. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
   {
     "floorId": 5,
     "code": "F05",
-    "name": "Swarm-Innovation & Pivot",
+    "name": "AGI-Agentenschwarm & Innovation",
     "cluster": "Kern",
     "agentRole": "SwarmInnovationDirector",
     "roiWeight": 1.6,
     "allowedTools": [
       "artifact_read",
-      "telemetry_read",
-      "proposal_write"
+      "proposal_write",
+      "omnimesh_free_routes",
+      "toolsmith_inventory",
+      "web_search"
     ],
-    "systemPrompt": "Bearbeite Swarm-Innovation & Pivot. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
+    "systemPrompt": "Koordiniere begrenzte Agentenrollen. Behaupte keine AGI und führe nichts ungeprüft aus."
   },
   {
     "floorId": 6,
@@ -96,7 +102,8 @@
     "allowedTools": [
       "repo_read",
       "patch_apply",
-      "bench_run"
+      "bench_run",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Backend & APIs. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -110,7 +117,8 @@
     "allowedTools": [
       "repo_read",
       "patch_apply",
-      "ui_audit"
+      "ui_audit",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Frontend & OLED-UI. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -124,7 +132,8 @@
     "allowedTools": [
       "sql_explain",
       "migration_draft",
-      "index_audit"
+      "index_audit",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Datenbank & Queries. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -138,7 +147,8 @@
     "allowedTools": [
       "repo_read",
       "patch_apply",
-      "sandbox_exec"
+      "sandbox_exec",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Unit- & E2E-Tests. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -152,7 +162,8 @@
     "allowedTools": [
       "logs_read",
       "patch_apply",
-      "sandbox_exec"
+      "sandbox_exec",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Self-Healing Debugger. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -166,7 +177,8 @@
     "allowedTools": [
       "repo_read",
       "secret_scan",
-      "dep_audit"
+      "dep_audit",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Security-Audit. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -180,7 +192,8 @@
     "allowedTools": [
       "repo_read",
       "policy_check",
-      "artifact_write"
+      "artifact_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite DSGVO & Recht. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -193,7 +206,8 @@
     "roiWeight": 1.0,
     "allowedTools": [
       "manifest_read",
-      "license_check"
+      "license_check",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Abhängigkeiten & Lizenzen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -207,7 +221,8 @@
     "allowedTools": [
       "repo_read",
       "cache_plan",
-      "bench_run"
+      "bench_run",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Performance & Caching. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -221,7 +236,8 @@
     "allowedTools": [
       "build_config",
       "sandbox_exec",
-      "artifact_write"
+      "artifact_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite APK & PWA-Builds. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -235,7 +251,8 @@
     "allowedTools": [
       "infra_plan",
       "quota_read",
-      "deploy_dry_run"
+      "deploy_dry_run",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Free-Tier Cloud. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -249,7 +266,8 @@
     "allowedTools": [
       "repo_read",
       "workflow_draft",
-      "lint_check"
+      "lint_check",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite CI/CD-Pipelines. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -263,7 +281,8 @@
     "allowedTools": [
       "proxy_config",
       "tls_check",
-      "route_audit"
+      "route_audit",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Reverse-Proxy & TLS. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -277,7 +296,8 @@
     "allowedTools": [
       "metrics_read",
       "trace_query",
-      "alert_draft"
+      "alert_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Logging & Telemetrie. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -290,7 +310,8 @@
     "roiWeight": 1.15,
     "allowedTools": [
       "snapshot_plan",
-      "restore_verify"
+      "restore_verify",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Backups & Checkpoints. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -304,7 +325,8 @@
     "allowedTools": [
       "cost_read",
       "quota_enforce",
-      "model_route"
+      "model_route",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Kostenkontrolle. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -317,7 +339,8 @@
     "roiWeight": 1.1,
     "allowedTools": [
       "secret_scan",
-      "rotation_plan"
+      "rotation_plan",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Zugangsdaten & Vault. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -330,7 +353,8 @@
     "roiWeight": 1.25,
     "allowedTools": [
       "artifact_read",
-      "copy_draft"
+      "copy_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Copywriting & Microcopy. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -344,7 +368,8 @@
     "allowedTools": [
       "asset_spec",
       "media_gen",
-      "checksum_write"
+      "checksum_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Multimedia & Assets. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -357,7 +382,8 @@
     "roiWeight": 1.3,
     "allowedTools": [
       "funnel_read",
-      "flow_draft"
+      "flow_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Onboarding & Retention. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -370,7 +396,8 @@
     "roiWeight": 1.1,
     "allowedTools": [
       "locale_diff",
-      "translate_draft"
+      "translate_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Lokalisierung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -383,7 +410,8 @@
     "roiWeight": 1.0,
     "allowedTools": [
       "repo_read",
-      "doc_write"
+      "doc_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Dokumentation & Wiki. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -396,7 +424,8 @@
     "roiWeight": 1.25,
     "allowedTools": [
       "metrics_read",
-      "variant_draft"
+      "variant_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite A/B-Experimente. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -410,7 +439,8 @@
     "allowedTools": [
       "issues_read",
       "cluster_write",
-      "route_floor"
+      "route_floor",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Feedback & Bug-Triage. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -423,7 +453,8 @@
     "roiWeight": 1.1,
     "allowedTools": [
       "flag_read",
-      "rollout_plan"
+      "rollout_plan",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Feature Flags. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -436,7 +467,8 @@
     "roiWeight": 1.55,
     "allowedTools": [
       "market_read",
-      "funnel_draft"
+      "funnel_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Pricing & Funnel. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -450,7 +482,8 @@
     "allowedTools": [
       "repo_read",
       "webhook_verify",
-      "ledger_check"
+      "ledger_check",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Stripe & Digistore24. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -463,7 +496,8 @@
     "roiWeight": 1.25,
     "allowedTools": [
       "crm_read",
-      "score_write"
+      "score_write",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite CRM & Lead-Scoring. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -476,7 +510,8 @@
     "roiWeight": 1.25,
     "allowedTools": [
       "template_draft",
-      "deliverability_check"
+      "deliverability_check",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite E-Mail & Outreach. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -489,7 +524,8 @@
     "roiWeight": 1.3,
     "allowedTools": [
       "terms_draft",
-      "tracking_spec"
+      "tracking_spec",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Affiliate & Partner. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -502,7 +538,8 @@
     "roiWeight": 1.45,
     "allowedTools": [
       "order_read",
-      "offer_draft"
+      "offer_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Upsell & Cross-Sell. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -515,7 +552,8 @@
     "roiWeight": 1.3,
     "allowedTools": [
       "usage_read",
-      "offer_draft"
+      "offer_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Churn-Prävention. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -528,7 +566,8 @@
     "roiWeight": 1.5,
     "allowedTools": [
       "funnel_read",
-      "patch_apply"
+      "patch_apply",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Conversion-Optimierung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -567,7 +606,8 @@
     "roiWeight": 1.4,
     "allowedTools": [
       "repo_index",
-      "graph_match"
+      "graph_match",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Cross-Repo-Synergien. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -580,7 +620,8 @@
     "roiWeight": 1.2,
     "allowedTools": [
       "spec_draft",
-      "integration_plan"
+      "integration_plan",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite API-Marktplatz. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -594,7 +635,8 @@
     "allowedTools": [
       "docs_read",
       "ticket_draft",
-      "escalate"
+      "escalate",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Kundensupport. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -607,7 +649,8 @@
     "roiWeight": 1.25,
     "allowedTools": [
       "list_build",
-      "pitch_draft"
+      "pitch_draft",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite PR & Influencer. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -620,7 +663,8 @@
     "roiWeight": 1.3,
     "allowedTools": [
       "metrics_read",
-      "cohort_calc"
+      "cohort_calc",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite KPI-Prognosen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -634,7 +678,8 @@
     "allowedTools": [
       "tests_read",
       "security_read",
-      "gate_decide"
+      "gate_decide",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Release-Prüfung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -648,7 +693,8 @@
     "allowedTools": [
       "ledger_read",
       "cost_read",
-      "exposure_calc"
+      "exposure_calc",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Risiko & Finanzen. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -662,7 +708,8 @@
     "allowedTools": [
       "events_read",
       "diff_compare",
-      "resolve"
+      "resolve",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Konfliktlösung. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -676,7 +723,8 @@
     "allowedTools": [
       "memory_read",
       "memory_write",
-      "embed_sync"
+      "embed_sync",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Strategisches Gedächtnis. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   },
@@ -691,7 +739,8 @@
       "all_telemetry_read",
       "policy_mutate",
       "pipeline_delegate",
-      "revenue_launch"
+      "revenue_launch",
+      "web_search"
     ],
     "systemPrompt": "Bearbeite Apex Brain. Liefere konkrete Maßnahmen, Belege und offene Prüfungen."
   }

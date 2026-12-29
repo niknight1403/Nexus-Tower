@@ -1,4 +1,6 @@
-# NexusTower OS · MVP 0.4.0
+# NexusTower OS · 0.5.0 Preview
+
+Aktueller Stand und Grenzen siehe [Release-Hinweise](releases/NOTES-050.md).
 
 ## Direkt ausprobieren
 
@@ -72,7 +74,7 @@ F09 prüft jeden neuen Entwurf gegen denselben Commit. Bei erkennbaren Testfehle
 
 Der Checkpoint enthält die nächste Etage, die Entwürfe und die Prüfergebnisse. Bei identischen Diffs, fehlender Testumgebung, unklarem Fehler, geändertem Commit oder erschöpftem Budget endet die Korrektur. Die übrige Analyse läuft weiter. Die Fehlereinordnung ist heuristisch. Ein erfolgreicher npm-Prozess ist kein Nachweis der Testabdeckung. F46 bleibt unabhängig gesperrt. Die Versionshistorie mit Downloads ist im Server-Dashboard während des aktuellen Laufs sichtbar.
 
-## Android 0.4.0
+## Historische Android-Version 0.4.0
 
 Siehe [Hinweise zur Preview](releases/NOTES.md). Für den eigenen Build nach dem Web-Build unter Linux mit JDK 17 oder 21, zip und Android SDK 35 (Build Tools 35.0.0) die Variablen ANDROID_HOME, KEYSTORE und PASSFILE setzen. KEYSTORE verweist auf einen privaten Einzelschlüssel-Keystore, PASSFILE auf eine geschützte Datei mit dem Passwort. Beide außerhalb des Projekts aufbewahren. Anschließend `bash apps/android/build.sh` ausführen. Alternativ ist der Eclipse-Compiler über ECJ als JAR wählbar.
 

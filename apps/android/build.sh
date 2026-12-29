@@ -16,8 +16,8 @@ if [[ -n ${ECJ:-} ]]; then compiler=(java -jar "$ECJ"); fi
 "$bt/d8" --min-api 26 --lib "$platform" --output "$tmp/dex" "$tmp"/classes/de/niknight/nexustower/*.class
 zip -qj "$tmp/app.apk" "$tmp/dex/classes.dex"
 "$bt/zipalign" -f 4 "$tmp/app.apk" "$tmp/aligned.apk"
-out=releases/NexusTower-0.4.0.apk
+out=releases/NexusTower-0.5.0-preview.apk
 "$bt/apksigner" sign --v4-signing-enabled false --ks "$KEYSTORE" --ks-pass "file:$PASSFILE" --out "$out" "$tmp/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$out"
 "$bt/zipalign" -c 4 "$out"
-(cd releases && sha256sum NexusTower-0.4.0.apk > SHA256SUMS)
+(cd releases && sha256sum NexusTower-0.5.0-preview.apk > SHA256SUMS-preview)

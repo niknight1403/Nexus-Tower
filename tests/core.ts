@@ -102,3 +102,38 @@ test("Python-Worker liest Git-Index ohne Env-Werte", () => {
     rmSync(cwd, { recursive: true });
   }
 });
+
+test("Scanner toleriert fehlerhafte Manifeste und zählt Symlinks nicht als Tests", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "tower-scan-"));
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd });
+    git("init", "-q");
+    writeFileSync(join(cwd, "package.json"), '{"dependencies":');
+    execFileSync("python3", ["-c", "import os;os.symlink('missing.js','sample.test.js')"], { cwd });
+    git("add", ".");
+    const raw = execFileSync("python3", [resolve("apps/worker/src/scan.py"), cwd], { encoding: "utf8" });
+    const scan = JSON.parse(raw);
+    assert.equal(scan.invalidManifests, 1);
+    assert.equal(scan.tests, false);
+    assert.deepEqual(scan.dependencies, []);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("Modellrouter begrenzt übergroße Antworten und bleibt danach nutzbar", async (t) => {
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    count++;
+    if (count === 1) return new Response(JSON.stringify({ padding: "x".repeat(140000) }));
+    return new Response(JSON.stringify({ message: { content: "ok" } }));
+  });
+  const router = new Router();
+  await assert.rejects(router.complete("x", true));
+  assert.equal((await router.complete("x", true)).content, "ok");
+});
+
+test("Modellrouter verweigert übergroße Content-Length ohne JSON-Verarbeitung", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("{}", { headers: { "content-length": "200000" } }));
+  await assert.rejects(new Router().complete("x", true));
+});

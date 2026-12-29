@@ -81,3 +81,21 @@ test("F09 delegiert nur bei Testfehler und stoppt bei gleichem Patch", async () 
     );
   }
 });
+
+test("Große Quelldateien und mögliche GitHub-Tokens erreichen das Modell nicht", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "nt-safety-"));
+  try {
+    mkdirSync(join(cwd, "src"));
+    const file = "src/cart.ts";
+    let calls = 0;
+    const model = { async complete() { calls++; throw Error("Modell darf nicht laufen"); } };
+    writeFileSync(join(cwd, file), "x".repeat(250001));
+    assert.equal((await generate(cwd, file, "cart.ts", model)).blocked, true);
+    writeFileSync(join(cwd, file), "export const example = 1;\n");
+    const fakeToken = "github_pat_" + "A".repeat(32);
+    assert.equal((await generate(cwd, file, "cart.ts", model, fakeToken)).blocked, true);
+    assert.equal(calls, 0);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

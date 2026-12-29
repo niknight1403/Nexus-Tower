@@ -24,6 +24,14 @@ try {
     assert.equal(await page.locator(".shaft button").count(), 51);
     assert.equal(await page.locator(".floor-card .floor-agent").count(), 51);
     await page.screenshot({ path: "/tmp/tower" + offline + ".png" });
+    const floors=JSON.parse((await import("node:fs")).readFileSync("packages/floor-engine/src/floors.json","utf8"));
+    for (const f of floors) {
+      await page.locator("#b"+f.floorId).click();
+      assert.equal(await page.locator("#floor-detail h3").innerText(),f.name);
+      assert.equal(await page.locator("#b"+f.floorId).getAttribute("aria-pressed"),"true");
+      assert.equal(await page.locator(".agent-detail .capability-list").count(),1);
+      assert.equal(await page.getByText(f.code+" · Webrecherche",{exact:true}).count(),1);
+    }
     await page.locator("#b3").click();
     await page.getByRole("heading", { name: "Feature-Synthese" }).waitFor();
     await page.getByRole("heading", { name: "Autonomous Feature Builder" }).waitFor();

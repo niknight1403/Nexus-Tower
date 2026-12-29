@@ -1,3 +1,5 @@
+import {Router} from "../../../packages/llm-router/src/router.ts";
+import { executeSwarm, runSmithy, IntegrationError } from "./swarm.ts";
 import { repairLimit } from "../../../packages/floor-engine/src/loop.ts";
 import Fastify from "fastify";
 import { readFileSync } from "node:fs";
@@ -13,7 +15,7 @@ import {
   log,
   type Run,
 } from "../../../packages/floor-engine/src/engine.ts";
-const app = Fastify({ bodyLimit: 4096 }),
+const app = Fastify({ bodyLimit: 16384 }),
   stream = new EventEmitter();
 const port = Number(process.env.PORT || 4330),
   root = "/api/tower/";
@@ -40,6 +42,14 @@ app.addHook("onRequest", async (req, rep) => {
 app.get("/", async (_, rep) =>
   rep.type("text/html").send(readFileSync("dist/index.html")),
 );
+const studioRouter=new Router();
+app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
+ const prompt=req.body?.prompt;
+ if(typeof prompt!=="string"||!prompt.trim()||prompt.length>3500)return rep.code(400).send({error:"Ungültiger Prompt"});
+ try{return await studioRouter.complete(prompt,true)}
+ catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
+});
+app.get(root+"capabilities",async()=>({server:true,smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY}));
 app.get(root + "state", async () => active ?? null);
 app.post(root + "revenue", async (req, rep) => {
   try {
@@ -73,6 +83,19 @@ app.get(root + "events/stream", async (_, rep) => {
     stream.off("state", send);
   });
 });
+// F05 actions are opt-in, separate from checkpoints and never write to a repository.
+let swarmBusy = false;
+app.post<{Body: {prompt?: unknown; publicConsent?: unknown; dryRun?: unknown; includeSmithy?: unknown}}>(root + "swarm/execute", async (req, rep) => {
+  if (swarmBusy) return rep.code(409).send({error: "SWARM_BUSY"});
+  swarmBusy = true;
+  try { return await executeSwarm(req.body ?? {}); }
+  catch (e) { return rep.code(400).send({error: e instanceof IntegrationError ? e.code : "SWARM_FAILED"}); }
+  finally { swarmBusy = false; }
+});
+app.post<{Body: {tool?: unknown}}>(root + "swarm/smithy", async (req, rep) => {
+  try { return await runSmithy(req.body?.tool); }
+  catch (e) { return rep.code(400).send({error: e instanceof IntegrationError ? e.code : "SMITHY_FAILED"}); }
+});
 for (const kind of ["ingest", "swarm", "apex"])
   app.post<{
     Params: { id: string };
@@ -97,7 +120,7 @@ for (const kind of ["ingest", "swarm", "apex"])
           if (typeof b?.githubUrl !== "string") throw Error();
           if (
             b.goal !== undefined &&
-            (typeof b.goal !== "string" || b.goal.length > 500)
+            (typeof b.goal !== "string" || b.goal.length > 3500)
           )
             throw Error();
           r = start(b.githubUrl, b.demo === true, b.autopilot === true);

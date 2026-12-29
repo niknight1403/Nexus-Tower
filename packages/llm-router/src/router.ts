@@ -1,4 +1,34 @@
 const env = process.env;
+const MAX_RESPONSE_BYTES = 128 * 1024;
+
+// Bound the response before parsing: a provider can return an arbitrarily large body.
+async function readResponse(res: Response): Promise<any> {
+  const length = Number(res.headers.get("content-length"));
+  if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES) {
+    await res.body?.cancel();
+    throw Error("Antwort zu groß");
+  }
+  if (!res.body) throw Error("Leere Antwort");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw Error("Antwort zu groß");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    reader.releaseLock();
+  }
+}
 export class Router {
   circuits = new Map<
     string,
@@ -42,7 +72,7 @@ export class Router {
         const res = await fetch(url, {
           method: "POST",
           redirect: "error",
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(localOnly ? 90000 : 25000),
           headers: {
             "Content-Type": "application/json",
             ...(key ? { Authorization: "Bearer " + key } : {}),
@@ -51,7 +81,7 @@ export class Router {
             model,
             stream: false,
             messages: [{ role: "user", content: prompt }],
-            ...(key ? { max_tokens: 700 } : { options: { num_predict: 1200 } }),
+            ...(key ? { max_tokens: 700 } : { options: { num_predict: 1200, num_thread: Math.max(1,Math.min(16,Number(env.OLLAMA_NUM_THREADS)||4)) } }),
           }),
         });
         if (!res.ok) {
@@ -65,7 +95,7 @@ export class Router {
             );
           throw Error();
         }
-        const data = await res.json(),
+        const data = await readResponse(res),
           content =
             data.message?.content ?? data.choices?.[0]?.message?.content;
         if (

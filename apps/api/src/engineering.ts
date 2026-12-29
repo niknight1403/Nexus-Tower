@@ -1,5 +1,5 @@
 import ts from "typescript";
-import { readFile, writeFile, realpath } from "node:fs/promises";
+import { readFile, writeFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -67,6 +67,9 @@ export async function generate(
   const path = join(cwd, file);
   if (!candidates([file], [file], "").length || (await realpath(path)) !== path)
     throw Error("Pfad");
+  const info = await stat(path);
+  if (!info.isFile() || info.size > 250000)
+    return { message: "Quelldatei zu groß oder nicht regulär", blocked: true, file };
   const source = await readFile(path, "utf8");
   const pos = Math.max(
     0,
@@ -74,8 +77,8 @@ export async function generate(
   );
   const context = source.slice(pos, pos + 12000);
   if (
-    /BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_\w{20}|sk-[\w-]{20}|(?:password|api[_-]?key|secret)\s*[:=]\s*["'][^"']{8}/i.test(
-      context + goal,
+    /BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_\w{20}|github_pat_[\w]{20,}|AKIA[A-Z0-9]{16}|sk-[\w-]{20}|(?:password|api[_-]?key|secret)\s*[:=]\s*["'][^"']{8}/i.test(
+      context + goal + feedback,
     )
   )
     return { message: "Mögliches Geheimnis im Modellkontext", blocked: true };

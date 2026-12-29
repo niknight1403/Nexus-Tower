@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { quickCheck } from "./quickcheck.ts";
-export function QuickPanel() {
+export function QuickPanel({onPaths}:{onPaths:(p:string[]|undefined)=>void}) {
   const [url, setUrl] = useState("https://github.com/niknight1403/Nexus-Tower");
   const [report, setReport] =
     useState<Awaited<ReturnType<typeof quickCheck>>>();
@@ -9,9 +9,9 @@ export function QuickPanel() {
   async function check() {
     lock(true);
     fail("");
-    setReport(undefined);
+    setReport(undefined); onPaths(undefined);
     try {
-      setReport(await quickCheck(url));
+      const result=await quickCheck(url); setReport(result); onPaths(result.paths);
     } catch (e) {
       fail(
         e instanceof Error && e.name === "Error"
@@ -34,7 +34,7 @@ export function QuickPanel() {
         value={url}
         onChange={(e) => {
           setUrl(e.target.value);
-          setReport(undefined);
+          setReport(undefined); onPaths(undefined);
           fail("");
         }}
       />
@@ -46,8 +46,8 @@ export function QuickPanel() {
         {busy ? "Dateibaum laden …" : "Schnellprüfung starten ↗"}
       </button>
       <p className="mt-2">
-        Öffentliche Projekte · nur Dateinamen. KI-Patches und Tests laufen in
-        der Serverversion.
+        Öffentliche Projekte · GitHub-Dateinamen, Projektinfos und letzter Workflow-Lauf.
+        Keine Tokens, keine Änderungen. KI-Patches und Tests benötigen die Serverversion.
       </p>
       <div role="status">
         {error}
@@ -57,6 +57,18 @@ export function QuickPanel() {
               {report.repo} · {report.files} Dateien
             </h4>
             <small>Git-Baum {report.sha}</small>
+            {report.metadata ? (
+              <div className="mt-2">
+                <p>Standard-Branch: {report.metadata.defaultBranch ?? "unbekannt"} · Sprache: {report.metadata.language ?? "nicht angegeben"}</p>
+                {report.metadata.description && <p>{report.metadata.description}</p>}
+                {report.metadata.archived && <p>Hinweis: Das Repository ist archiviert.</p>}
+              </div>
+            ) : <p>Projektinfos nicht verfügbar.</p>}
+            <p className="mt-2">
+              Letzter GitHub-Actions-Lauf: {report.workflow.state === "available"
+                ? `${report.workflow.status}${report.workflow.conclusion ? ` · ${report.workflow.conclusion}` : ""}${report.workflow.branch ? ` · ${report.workflow.branch}` : ""}`
+                : report.workflow.state === "empty" ? "kein Lauf gefunden" : "nicht verfügbar"}.
+            </p>
             {report.checks.map((c) => (
               <details className="mt-2" key={c.label}>
                 <summary>
@@ -65,7 +77,7 @@ export function QuickPanel() {
                 <p>{c.path ?? "Kein passender Dateiname erkannt."}</p>
               </details>
             ))}
-            <p className="mt-2">Treffer bestätigen keine bestandenen Tests.</p>
+            <p className="mt-2">Dateinamen bestätigen keine bestandenen Tests. Ein Workflow-Lauf ist keine vollständige Codeprüfung.</p>
           </>
         )}
       </div>

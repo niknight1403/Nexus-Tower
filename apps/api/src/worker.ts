@@ -1,15 +1,26 @@
+import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
 import { generate, candidates, classifyFailure } from "./engineering.ts";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Router } from "../../../packages/llm-router/src/router.ts";
 import type { Run, Output } from "../../../packages/floor-engine/src/engine.ts";
 import { floors } from "../../../packages/floor-engine/src/engine.ts";
-const exec = promisify(execFile),
-  router = new Router();
-async function checkout(r: Run, stage: number): Promise<Output> {
+const exec = promisify(execFile);
+// Injectable dependencies are used by integration tests; production uses GitHub and Ollama.
+type WorkerDependencies = {
+  clone?: (url: string, destination: string) => Promise<void>;
+  router?: Pick<Router, "complete">;
+  runtimes?: Array<"podman" | "docker">;
+};
+async function checkout(
+  r: Run,
+  stage: number,
+  dependencies: WorkerDependencies,
+  router: Pick<Router, "complete">,
+): Promise<Output> {
   const dir = await mkdtemp(join(tmpdir(), "tower-")),
     cwd = join(dir, "src");
   const opts = {
@@ -23,19 +34,21 @@ async function checkout(r: Run, stage: number): Promise<Output> {
     },
   };
   try {
-    await exec(
-      "git",
-      [
-        "-c",
-        "http.followRedirects=false",
-        "clone",
-        "--depth=1",
-        "--",
-        r.githubUrl,
-        cwd,
-      ],
-      { ...opts, cwd: dir, timeout: 60000 },
-    );
+    if (dependencies.clone) await dependencies.clone(r.githubUrl, cwd);
+    else
+      await exec(
+        "git",
+        [
+          "-c",
+          "http.followRedirects=false",
+          "clone",
+          "--depth=1",
+          "--",
+          r.githubUrl,
+          cwd,
+        ],
+        { ...opts, cwd: dir, timeout: 60000 },
+      );
     const sha = (await exec("git", ["rev-parse", "HEAD"], opts)).stdout.trim();
     const map = JSON.parse(
       (
@@ -96,67 +109,69 @@ async function checkout(r: Run, stage: number): Promise<Output> {
           String(original.diff).slice(0, 3000),
       );
       return { ...repair, file, sha };
-    } else {
-      const path = join(dir, "patch");
-      await writeFile(path, String(original.diff));
-      await exec("git", ["apply", "--check", path], opts);
-      await exec("git", ["apply", path], opts);
     }
     const diff = candidate.diff;
     if (!map.tests)
-      return { blocked: true, message: "Keine Testdateien erkannt", diff };
+      return { blocked: true, message: "Keine Testdateien erkannt", diff, sha };
+    const path = join(dir, "patch");
+    await writeFile(path, String(diff));
+    await exec("git", ["apply", "--check", path], opts);
+    // The test container must not receive repository metadata or credentials.
+    // git apply works without .git; the patch was checked against the cloned commit.
     await rm(join(cwd, ".git"), { recursive: true, force: true });
-    for (const runtime of ["podman", "docker"]) {
+    for (const runtime of dependencies.runtimes ?? ["podman", "docker"]) {
       try {
         await exec(runtime, ["info"], { timeout: 5000 });
       } catch {
         continue;
       }
-      const name = "tower-" + crypto.randomUUID();
-      try {
-        await exec(
-          runtime,
-          [
-            "run",
-            "--rm",
-            "--pull=never",
-            "--name",
-            name,
-            "--user=65534:65534",
-            "--network=none",
-            "--read-only",
-            "--cap-drop=ALL",
-            "--security-opt=no-new-privileges",
-            "--cpus=1",
-            "--memory=512m",
-            "--pids-limit=100",
-            "--tmpfs",
-            "/tmp:size=64m",
-            "-v",
-            cwd + ":/src:ro",
-            "-w",
-            "/src",
-            "node:22-alpine",
-            "npm",
-            "test",
-          ],
-          { timeout: 90000, maxBuffer: 500000 },
-        );
-        return {
-          message: "Patch angewendet und npm test erfolgreich",
-          testsPassed: true,
-          exitCode: 0,
-          diff,
-          sha,
-          runtime,
-        };
-      } catch (error) {
-        return { ...classifyFailure(error), runtime, sha, diff };
-      } finally {
-        await exec(runtime, ["rm", "-f", name], { timeout: 5000 }).catch(
-          () => {},
-        );
+      async function runSandbox() {
+        const name = "tower-" + crypto.randomUUID();
+        try {
+          await exec(
+            runtime,
+            [
+              "run", "--rm", "--pull=never", "--name", name,
+              "--user=65534:65534", "--network=none", "--read-only",
+              "--cap-drop=ALL", "--security-opt=no-new-privileges",
+              "--cpus=1", "--memory=512m", "--pids-limit=100",
+              "--tmpfs", "/tmp:size=64m", "-v", cwd + ":/src:ro",
+              "-w", "/src", "node:22-alpine", "npm", "test",
+            ],
+            { timeout: 90000, maxBuffer: 500000 },
+          );
+          return { passed: true as const };
+        } catch (error) {
+          return { passed: false as const, failure: classifyFailure(error) };
+        } finally {
+          await exec(runtime, ["rm", "-f", name], { timeout: 5000 }).catch(
+            () => {},
+          );
+        }
       }
+      const baseline = await runSandbox();
+      if (!baseline.passed && baseline.failure.reason !== "TEST_FAILED")
+        return {
+          ...baseline.failure,
+          message: "Ausgangstest nicht auswertbar. Patch ungeprüft.",
+          baselineStatus: "UNAVAILABLE", runtime, sha, diff,
+        };
+      const baselineStatus = baseline.passed ? "PASSED" : "FAILED";
+      await exec("git", ["apply", "--", path], opts);
+      const patched = await runSandbox();
+      if (!patched.passed)
+        return { ...patched.failure, baselineStatus, runtime, sha, diff };
+      return {
+        message: baseline.passed
+          ? "Tests vorher und nachher erfolgreich; Wirkung nicht belegt."
+          : "Ausgangstest fehlgeschlagen; nach Patch erfolgreich. Wirkung prüfen.",
+        baselineStatus,
+        testsPassed: true,
+        exitCode: 0,
+        diff,
+        sha,
+        runtime,
+      };
     }
     return {
       blocked: true,
@@ -177,59 +192,68 @@ async function checkout(r: Run, stage: number): Promise<Output> {
     await rm(dir, { recursive: true, force: true });
   }
 }
-export async function worker(r: Run, i: number): Promise<Output> {
-  if ([0, 3, 9, 10].includes(i)) return checkout(r, i);
-  const m = r.artifacts[0].content;
-  if (i === 2)
-    return {
-      message: [
-        !m.tests && "P1: Tests fehlen im Dateimuster",
-        !m.ci && "P2: Keine GitHub Workflows",
-        String((m.markers as string[]).length) +
-          " Dateien mit offenen Markierungen",
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      markers: m.markers,
-      plan: candidates(
-        m.files as string[],
-        m.markers as string[],
-        r.goal ?? "",
-      ),
-    };
-  const tech = [
-    "react",
-    "expo",
-    "fastify",
-    "express",
-    "stripe",
-    "next",
-    "drizzle-orm",
-    "vue",
-    "pg",
-  ].filter((x) => (m.dependencies as string[]).includes(x));
-  const summary = JSON.stringify({
-    tech,
-    files: (m.files as string[]).length,
-    dependencies: (m.dependencies as string[]).length,
-    tests: m.tests,
-    ci: m.ci,
-  });
-  try {
-    const a = await router.complete(
-      floors[i].systemPrompt +
-        " Nur Hypothesen auf Basis dieser Statistik: " +
-        summary,
-    );
-    return { message: a.content, provider: a.provider, model: a.model };
-  } catch {
-    return {
-      blocked: true,
-      message:
-        "Kein Modell verfügbar. " +
-        (i === 1
-          ? "Vor dem Pilotbetrieb Testabdeckung und Zielgruppe prüfen."
-          : "Kampagnenentwurf ausstehend."),
-    };
+export function createWorker(dependencies: WorkerDependencies = {}) {
+  const router = dependencies.router ?? new Router();
+  return async function worker(r: Run, i: number): Promise<Output> {
+    if ([0, 3, 9, 10].includes(i))
+      return checkout(r, i, dependencies, router);
+    if (signals[i]) return audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content.files);
+    const m = r.artifacts[0].content;
+    if (i === 2)
+      return {
+        message: [
+          !m.tests && "P1: Tests fehlen im Dateimuster",
+          !m.ci && "P2: Keine GitHub Workflows",
+          typeof m.invalidManifests === "number" && m.invalidManifests > 0 &&
+            "P2: " + m.invalidManifests + " fehlerhafte package.json-Dateien übersprungen",
+          String((m.markers as string[]).length) +
+            " Dateien mit offenen Markierungen",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        markers: m.markers,
+        plan: candidates(
+          m.files as string[],
+          m.markers as string[],
+          r.goal ?? "",
+        ),
+      };
+    const tech = [
+      "react",
+      "expo",
+      "fastify",
+      "express",
+      "stripe",
+      "next",
+      "drizzle-orm",
+      "vue",
+      "pg",
+    ].filter((x) => (m.dependencies as string[]).includes(x));
+    const summary = JSON.stringify({
+      tech,
+      files: (m.files as string[]).length,
+      dependencies: (m.dependencies as string[]).length,
+      tests: m.tests,
+      ci: m.ci,
+    });
+    try {
+      const a = await router.complete(
+        floors[i].systemPrompt +
+          " Nur Hypothesen auf Basis dieser Statistik: " +
+          summary,
+      );
+      return { message: a.content, provider: a.provider, model: a.model };
+    } catch {
+      return {
+        blocked: true,
+        message:
+          "Kein Modell verfügbar. " +
+          (i === 1
+            ? "Vor dem Pilotbetrieb Testabdeckung und Zielgruppe prüfen."
+            : "Kampagnenentwurf ausstehend."),
+      };
+    }
   }
 }
+
+export const worker = createWorker();

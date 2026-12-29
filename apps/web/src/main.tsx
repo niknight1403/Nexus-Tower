@@ -1,3 +1,7 @@
+import {Research} from "./Research.tsx";
+import {Studio} from "./Studio.tsx";
+import {audit,signals} from "../../../packages/floor-engine/src/audit.ts";
+import { SwarmPanel } from "./SwarmPanel.tsx";
 import { QuickPanel } from "./QuickPanel.tsx";
 import {
   loadRevenue,
@@ -47,6 +51,8 @@ const capabilityNames: Record<string, string> = {
   security_read: "Sicherheitsbefunde lesen",
   gate_decide: "Release-Gate prüfen",
   pipeline_delegate: "Pipeline delegieren",
+  omnimesh_free_routes: "OmniMesh über Free Route Hunter",
+  toolsmith_inventory: "Werkzeug-Schmiede (lesend)",
 };
 function toolName(tool: string) {
   return capabilityNames[tool] ?? tool.replaceAll("_", " ");
@@ -84,6 +90,7 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 function App() {
+  const [paths,onPaths]=useState<string[]>();
   const [r, set] = useState<Run>(),
     [id, select] = useState(50),
     [tab, show] = useState("Etage"),
@@ -252,7 +259,7 @@ function App() {
         </h1>
         <small className="ml-auto">
           {offline
-            ? "v0.4.0 · LOKAL"
+            ? "v0.5.0-preview · LOKAL"
             : online
               ? "● API VERBUNDEN"
               : "○ VERBINDE"}
@@ -261,7 +268,7 @@ function App() {
       <section className="hero my-5">
         <div>
           <small>
-            NEXUS 0.4　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
+            NEXUS 0.5　/　{r?.demo ? "DEMO" : r ? "GITHUB" : "E — 50"}
           </small>
           <h2>{r?.githubUrl.split("/").pop() || "Agenten-Tower"}</h2>
           <p>
@@ -290,7 +297,8 @@ function App() {
           })}
         </svg>
       </section>
-      {offline && <QuickPanel />}
+      <Studio offline={offline} run={r} onPaths={onPaths}/>
+      {offline && <QuickPanel onPaths={onPaths} />}
       {!offline && (
         <details className="mb-3">
           <summary>AI Engineering · Entwicklungsauftrag</summary>
@@ -449,7 +457,7 @@ function App() {
                     )}
                   </span>
                   <span className={`worker-state${availableWorkers.has(x.floorId) ? " available" : " unavailable"}`}>
-                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : "Nur Registry · Worker ausstehend"}
+                    {availableWorkers.has(x.floorId) ? "Worker vorhanden" : "Pfadprüfung"}
                   </span>
                 </button>
               );
@@ -494,9 +502,12 @@ function App() {
                   <p className={`worker-note${availableWorkers.has(id) ? " available" : " unavailable"}`}>
                     {availableWorkers.has(id)
                       ? "Für diese Etage ist im MVP ein Worker vorhanden."
-                      : "Diese Etage ist in der Registry beschrieben; ein ausführbarer Worker ist im aktuellen MVP noch nicht vorhanden."}
+                      : "Lesende Pfadprüfung · Projekt zuerst in der GitHub-Lobby prüfen."}
                   </p>
                 </section>
+                <Research key={id} id={id} offline={offline}/>
+                {signals[id] && <pre>{JSON.stringify(audit(id,offline?paths:r?.artifacts.find(a=>a.sourceFloorId===0)?.content.files),null,2)}</pre>}
+                {id === 5 && <SwarmPanel offline={offline} />}
                 {id === 50 && (
                   <section>
                     {dec?.rationale ||

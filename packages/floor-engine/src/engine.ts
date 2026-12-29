@@ -1,3 +1,4 @@
+import {signals,audit} from "./audit.ts";
 import { advance } from "./loop.ts";
 import definitions from "./floors.json" with { type: "json" };
 import type {
@@ -30,6 +31,8 @@ export class FloorRegistry {
   }
 }
 export const floors = new FloorRegistry().floors;
+/** Registry entries without an implementation must never claim success. */
+export const executableFloors = new Set<number>([0, 1, 2, 3, 4, 5, 9, 10, 23, 31, 38, 46, 49, 50]);
 export interface Run extends FloorRunContext {
   goal?: string;
   maxRepairs?: number;
@@ -144,7 +147,12 @@ export async function step(
   const name = r.githubUrl.split("/").pop()!.trim();
   const plan = r.decision?.rationale;
   try {
-    if (i === 50) {
+    if (signals[i] && !r.demo) { out=audit(i,r.artifacts.find(a=>a.sourceFloorId===0)?.content.files); } else if (!executableFloors.has(i)) {
+      r.queue = [];
+      out = { blocked: true, message: "Etage nicht implementiert; kein Worker ausgeführt." };
+    } else if (r.demo && (i === 9 || i === 10)) {
+      out = { blocked: true, message: "Test- und Reparatur-Worker sind in der Offline-Demo nicht verfügbar." };
+    } else if (i === 50) {
       r.decision = apex50(r);
       out = {
         message: r.decision.rationale,
