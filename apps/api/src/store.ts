@@ -29,6 +29,11 @@ export async function q(sql: string, ...args: unknown[]) {
   if (db instanceof pg.Client) return (await db.query(sql, args)).rows;
   return (await db.query<Record<string, any>>(sql, args)).rows;
 }
+export async function closeStore() {
+  if (!db) return;
+  if (db instanceof pg.Client) await db.end();
+  else await db.close();
+}
 export async function current(): Promise<Run | undefined> {
   if (!db) return undefined;
   return (

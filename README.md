@@ -1,4 +1,5 @@
 > **Prüfkandidat 0.6.1-rc.1** · [Aktuelle Installation und Grenzen](releases/NOTES-061.md). Die nachfolgende Anleitung beschreibt die frühere Preview.
+> **Deployment-Leitfaden** · [docs/deployment.md](docs/deployment.md) · Konfigurationsvorlage: [`.env.example`](.env.example) · Vorabprüfung: `npm run deploy:check`.
 
 # NexusTower OS · 0.6.0 Preview
 

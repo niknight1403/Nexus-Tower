@@ -1,7 +1,7 @@
 name: NexusTower · unabhängige Quellen- und Geräteabnahme
 on:
   push:
-    branches: [main, candidate/nexus-061]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -216,14 +216,14 @@ jobs:
           sha256sum *.apk *.html > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > source.txt
       - uses: actions/upload-artifact@v4
-        if: github.ref == 'refs/heads/candidate/nexus-061'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         with:
           name: nexus-061-verified-${{ matrix.pass }}
           path: ${{ runner.temp }}/candidate/
           if-no-files-found: error
           retention-days: 7
   inference:
-    if: github.ref == 'refs/heads/candidate/nexus-061'
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

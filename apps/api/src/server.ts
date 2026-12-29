@@ -8,7 +8,7 @@ import { repairLimit } from "../../../packages/floor-engine/src/loop.ts";
 import Fastify from "fastify";
 import { readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
-import { current, q, save } from "./store.ts";
+import { closeStore, current, q, save } from "./store.ts";
 import { worker } from "./worker.ts";
 import { recordRevenue, revenueSummary } from "./revenue.ts";
 import { registerSprintRoutes } from "./sprintRoutes.ts";
@@ -47,6 +47,21 @@ const app = Fastify({ bodyLimit: 16384 }),
   stream = new EventEmitter();
 const port = Number(process.env.PORT || 4330),
   root = "/api/tower/";
+const host = (() => {
+  const raw = (process.env.NEXUS_HOST ?? "127.0.0.1").trim();
+  if (!["127.0.0.1", "::1", "0.0.0.0"].includes(raw))
+    throw Error("NEXUS_HOST_INVALID");
+  return raw;
+})();
+const publicOrigin = (() => {
+  const raw = (process.env.NEXUS_PUBLIC_ORIGIN ?? "").trim();
+  if (!raw) return undefined;
+  const parsed = new URL(raw);
+  if (parsed.protocol !== "https:" || parsed.origin !== raw)
+    throw Error("NEXUS_PUBLIC_ORIGIN_INVALID");
+  return parsed;
+})();
+const appVersion = JSON.parse(readFileSync("package.json", "utf8")).version as string;
 const bus = process.env.REDIS_URL
   ? new TowerRedisBus(process.env.REDIS_URL)
   : null;
@@ -68,14 +83,15 @@ const auth = process.env.NEXUS_TENANT_MODE === "1"
         tenantId: requireTenantId(),
         pool: tenantPool(requireDatabaseUrl()),
         pending: new Map<string, { state: string; verifier: string; nonce: string; at: number }>(),
-        secure: config.redirectUri.startsWith("https:"),
+        secure: config.redirectUri.startsWith("https:") || !!publicOrigin,
       };
     })()
   : undefined;
+const secureCookies = auth?.secure ?? !!publicOrigin;
 // Legacy single-user mode keeps its own session store; without a configured
 // secret the sessions simply end with the process.
 const sessions = auth?.sessions ?? new SessionStore(
-  process.env.NEXUS_SESSION_SECRET ?? randomToken(48),
+  process.env.NEXUS_SESSION_SECRET || randomToken(48),
 );
 const throttle = new LoginThrottle();
 // admin_accounts is global and holds only hashes, so it is read without a
@@ -115,18 +131,31 @@ const runFor = async (req: any) => {
 const sprintFloorsRegistered = registerSprintFloors(registerFloorHandler);
 registerSprintRoutes(app, { q: queryFor, run: runFor });
 app.addHook("onRequest", async (req, rep) => {
-  const host = req.headers.host;
+  const reqHost = req.headers.host;
   if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
+  const allowedHosts = ["127.0.0.1:" + port, "localhost:" + port];
+  const allowedOrigins = ["http://" + reqHost];
+  if (publicOrigin) {
+    allowedHosts.push(publicOrigin.host);
+    allowedOrigins.push(publicOrigin.origin);
+  }
   if (
-    !["127.0.0.1:" + port, "localhost:" + port].includes(host ?? "") ||
-    (req.headers.origin && req.headers.origin !== "http://" + host) ||
+    !allowedHosts.includes(reqHost ?? "") ||
+    (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) ||
     (req.method === "POST" &&
       !req.headers["content-type"]?.startsWith("application/json"))
   )
     return rep.code(403).send({ error: "Nur lokaler Zugriff" });
-  if (requireLogin && !req.url.startsWith("/auth/") && !sessions.read(req.headers.cookie))
+  const pathOnly = req.url.split("?")[0];
+  const isHealth = (req.method === "GET" || req.method === "HEAD") && pathOnly === "/healthz";
+  if (requireLogin && !isHealth && !req.url.startsWith("/auth/") && !sessions.read(req.headers.cookie))
     return rep.code(401).send({ error: "ANMELDUNG_ERFORDERLICH" });
 });
+app.get("/healthz", async () => ({
+  ok: true,
+  mode: auth ? "tenant" : "single-user",
+  version: appVersion,
+}));
 if (auth) {
   app.get("/auth/login", async (_, rep) => {
     const { verifier, challenge } = pkce();
@@ -208,7 +237,7 @@ app.post<{ Body: { email?: unknown; password?: unknown } }>(
       return rep
         .header(
           "set-cookie",
-          sessionCookieHeader(sessions.cookie(session.id), auth?.secure ?? false),
+          sessionCookieHeader(sessions.cookie(session.id), secureCookies),
         )
         .send({
           email: account.email,
@@ -228,7 +257,7 @@ app.post("/auth/logout", async (req, rep) => {
   const session = sessions.read(req.headers.cookie);
   if (session) sessions.destroy(session.id);
   return rep
-    .header("set-cookie", clearCookieHeader(auth?.secure ?? false))
+    .header("set-cookie", clearCookieHeader(secureCookies))
     .send({ ok: true });
 });
 app.get("/auth/me", async (req, rep) => {
@@ -448,8 +477,26 @@ async function tick() {
       busy = false;
     }
   }
-  setTimeout(tick, 250);
+  if (!stopping) timer = setTimeout(tick, 250);
 }
-console.log(await app.listen({ host: "127.0.0.1", port }));
+let stopping = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+async function shutdown(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  if (timer) clearTimeout(timer);
+  try {
+    await app.close();
+    if (bus) await bus.close();
+    if (auth) await (auth.pool as { end?: () => Promise<void> }).end?.();
+    await closeStore();
+  } catch {
+    console.error("Fehler beim Herunterfahren (" + signal + ")");
+    process.exitCode = 1;
+  }
+}
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+process.once("SIGINT", () => void shutdown("SIGINT"));
+console.log(await app.listen({ host, port }));
 if (auth) console.log("Mandantenmodus aktiv: kein globaler Hintergrundlauf");
 else tick();

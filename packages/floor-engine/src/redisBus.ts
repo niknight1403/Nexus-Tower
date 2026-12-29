@@ -61,4 +61,7 @@ export class TowerRedisBus {
       }
     }
   }
+  async close() {
+    await this.client.quit();
+  }
 }

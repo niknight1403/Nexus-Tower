@@ -1,8 +1,12 @@
 node_modules/
 tower-data/
 .env
+.env.local
 *.log
 *.jks
 *.keystore
 *.p12
 *.idsig
+*.key
+*.pem
+*.pass

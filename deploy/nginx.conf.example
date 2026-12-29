@@ -1,0 +1,48 @@
+# Beispielkonfiguration für Nginx als TLS-Reverse-Proxy vor NexusTower OS.
+# Platzhalter `tower.example.de` und Zertifikatspfade vor dem Einsatz ersetzen.
+# Im Server muss dazu passend gesetzt sein:
+#   NEXUS_PUBLIC_ORIGIN=https://tower.example.de
+#   NEXUS_REQUIRE_LOGIN=1  (oder NEXUS_TENANT_MODE=1)
+
+server {
+  listen 80;
+  listen [::]:80;
+  server_name tower.example.de;
+  return 301 https://$host$request_uri;
+}
+
+server {
+  listen 443 ssl http2;
+  listen [::]:443 ssl http2;
+  server_name tower.example.de;
+
+  ssl_certificate     /etc/letsencrypt/live/tower.example.de/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/tower.example.de/privkey.pem;
+  ssl_protocols       TLSv1.2 TLSv1.3;
+
+  add_header X-Content-Type-Options nosniff always;
+  add_header X-Frame-Options DENY always;
+  add_header Referrer-Policy same-origin always;
+  client_max_body_size 32k;
+
+  location /api/tower/events/stream {
+    proxy_pass http://127.0.0.1:4330;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 1h;
+  }
+
+  location / {
+    proxy_pass http://127.0.0.1:4330;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Origin $http_origin;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+  }
+}
