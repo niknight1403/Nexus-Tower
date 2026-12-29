@@ -8,6 +8,7 @@ import { repairLimit } from "../../../packages/floor-engine/src/loop.ts";
 import Fastify from "fastify";
 import { readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
+import type { ServerResponse } from "node:http";
 import { closeStore, current, q, save } from "./store.ts";
 import { worker } from "./worker.ts";
 import { recordRevenue, revenueSummary } from "./revenue.ts";
@@ -331,20 +332,32 @@ app.get(root + "revenue/summary", async (req, rep) => {
 app.get(root + "events/stream", async (req, rep) => {
   rep.hijack();
   const s = rep.raw;
+  sseClients.add(s);
   s.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-store",
     "X-Accel-Buffering": "no",
   });
   const send = () => {
-    void runFor(req).then((run) => s.write("data: " + JSON.stringify(run ?? null) + "\n\n")).catch(()=>s.end());
+    if (stopping || s.destroyed || s.writableEnded) return;
+    void runFor(req)
+      .then((run) => {
+        if (!stopping && !s.destroyed && !s.writableEnded)
+          s.write("data: " + JSON.stringify(run ?? null) + "\n\n");
+      })
+      .catch(() => {
+        if (!s.destroyed && !s.writableEnded) s.end();
+      });
   };
   stream.on("state", send);
   send();
-  const timer = setInterval(() => s.write(": ping\n\n"), 15000);
+  const timer = setInterval(() => {
+    if (!stopping && !s.destroyed && !s.writableEnded) s.write(": ping\n\n");
+  }, 15000);
   s.on("close", () => {
     clearInterval(timer);
     stream.off("state", send);
+    sseClients.delete(s);
   });
 });
 // F05 actions are opt-in, separate from checkpoints and never write to a repository.
@@ -481,18 +494,30 @@ async function tick() {
 }
 let stopping = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+const sseClients = new Set<ServerResponse>();
 async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   if (timer) clearTimeout(timer);
+  const watchdog = setTimeout(() => process.exit(1), 5000);
+  watchdog.unref();
+  for (const client of sseClients) {
+    if (!client.destroyed && !client.writableEnded) client.end();
+  }
+  sseClients.clear();
   try {
-    await app.close();
+    const closing = app.close();
+    app.server.closeIdleConnections?.();
+    app.server.closeAllConnections?.();
+    await closing;
     if (bus) await bus.close();
     if (auth) await (auth.pool as { end?: () => Promise<void> }).end?.();
     await closeStore();
   } catch {
     console.error("Fehler beim Herunterfahren (" + signal + ")");
     process.exitCode = 1;
+  } finally {
+    clearTimeout(watchdog);
   }
 }
 process.once("SIGTERM", () => void shutdown("SIGTERM"));

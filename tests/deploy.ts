@@ -69,6 +69,47 @@ test("deploy: /healthz works without login and SIGTERM exits cleanly", async () 
   }
 });
 
+test("deploy: SIGTERM exits cleanly even with an active SSE stream", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexus-deploy-sse-"));
+  const port = await freePort();
+  const child = spawn(process.execPath, ["apps/api/src/server.ts"], {
+    env: {
+      PATH: process.env.PATH,
+      PORT: String(port),
+      DATA_DIR: dir,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    const healthRes = await waitForHealth(port);
+    assert.equal(healthRes.status, 200);
+
+    const sseController = new AbortController();
+    const sseRes = await fetch(`http://127.0.0.1:${port}/api/tower/events/stream`, {
+      signal: sseController.signal,
+    });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body?.getReader();
+    assert.ok(reader);
+    const firstChunk = await reader.read();
+    assert.equal(firstChunk.done, false);
+
+    const startedAt = Date.now();
+    const exited = new Promise<number | null>((resolve) => {
+      child.once("exit", (code) => resolve(code));
+    });
+    child.kill("SIGTERM");
+    const code = await exited;
+    const elapsedMs = Date.now() - startedAt;
+    assert.equal(code, 0);
+    assert.ok(elapsedMs < 4000, `shutdown took too long with open SSE: ${elapsedMs}ms`);
+    sseController.abort();
+  } finally {
+    if (child.exitCode === null) child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("deploy: server rejects invalid NEXUS_HOST and non-HTTPS NEXUS_PUBLIC_ORIGIN", () => {
   const dir = mkdtempSync(join(tmpdir(), "nexus-deploy-bad-"));
   try {
