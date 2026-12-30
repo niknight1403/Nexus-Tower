@@ -13,7 +13,7 @@ try {
   const p = await b.newPage({ viewport: { width: 390, height: 844 } });
   p.setDefaultTimeout(6000);
   await p.goto(pathToFileURL("dist/test-project.html").href);
-  await p.getByText("DeepAgent · Entwicklungsstudio").click();
+  await p.getByRole("button", { name: "Entwicklungsstudio" }).click();
   await p.getByRole("button", { name: /Entwickle DateiAgent/ }).click();
   await p.getByText("Auftrag senden").click();
   await p.getByText("FilePolicy.java · Quellcode").click();
@@ -32,7 +32,7 @@ try {
   assert.match(await p.locator(".studio pre").innerText(), /return false/);
   if (process.env.NEXUS_SMITHY_ENABLED === "1") {
     await p.goto("http://127.0.0.1:4330");
-    await p.getByText("DeepAgent · Entwicklungsstudio").click();
+    await p.getByRole("button", { name: "Entwicklungsstudio" }).click();
     await p.getByText("Schmiede Inventur", { exact: true }).click();
     await p.getByText("Auftrag senden").click();
     await p.getByText(/json-check · .*"tool"/).waitFor();

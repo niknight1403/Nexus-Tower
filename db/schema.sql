@@ -10,3 +10,11 @@ CREATE TABLE IF NOT EXISTS strategic_memory(id uuid primary key,project_id uuid 
 CREATE TABLE IF NOT EXISTS revenue_events(external_tx_id text primary key, project_id uuid references projects,apex_decision_id uuid references apex_decisions,attributed_floor_id smallint references tower_floors,provider text,amount_cents bigint not null,currency char(3) default 'EUR',occurred_at timestamptz default now());
 CREATE TABLE IF NOT EXISTS outbox_events(id uuid primary key,payload jsonb not null,created_at timestamptz default clock_timestamp(),published_at timestamptz);
 CREATE INDEX IF NOT EXISTS pending ON outbox_events(created_at) WHERE published_at IS NULL;
+CREATE TABLE IF NOT EXISTS imported_projects(
+  id text primary key,
+  repo text not null,
+  branch text not null,
+  commit_sha text not null,
+  snapshot jsonb not null,
+  updated_at timestamptz default clock_timestamp()
+);

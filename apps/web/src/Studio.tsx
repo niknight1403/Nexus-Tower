@@ -10,10 +10,12 @@ export function Studio({
   offline,
   run,
   repo,scan,snapshot,maxRepairs,
+  defaultOpen = false,
 }: {
   offline: boolean;
   run?: Run;
   repo:string; scan:()=>Promise<Snapshot>;snapshot?:Snapshot;maxRepairs:number;
+  defaultOpen?: boolean;
 }) {
   const [task, setTask] = useState(""),
 
@@ -216,7 +218,7 @@ export function Studio({
     lock(false);
   }
   return (
-    <details className="studio mb-3">
+    <details className="studio mb-3" open={defaultOpen || undefined}>
       <summary>DeepAgent · Entwicklungsstudio</summary>
       <p>
         Integrator ·{" "}

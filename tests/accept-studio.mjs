@@ -19,7 +19,7 @@ try{
     await route.fulfill({json,headers:{"access-control-allow-origin":"*"}});
   });
   await page.goto(width===1280?"http://127.0.0.1:4330/":pathToFileURL("dist/NexusTower.html").href);
-  await page.locator(".studio summary").first().click();
+  await page.getByRole("button",{name:"Entwicklungsstudio"}).click();
   const task=page.getByLabel("DeepAgent Auftrag");
   await task.fill(ask);
   await page.getByText("Auftrag senden").click();

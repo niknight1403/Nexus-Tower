@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import type { FloorDefinition } from "../../../packages/shared-types/src/tower.ts";
 import type { Run } from "../../../packages/floor-engine/src/engine.ts";
+import type { FloorAnalysis } from "../../../packages/shared-types/src/mission.ts";
 
 const STATUS_LABELS: Record<string, string> = {
   IDLE: "Ausstehend",
@@ -127,6 +128,8 @@ export function FloorZoomView({
   floor,
   status,
   run,
+  analysis,
+  projectRepo,
   workerRole,
   toolName,
   onBack,
@@ -137,6 +140,8 @@ export function FloorZoomView({
   floor: FloorDefinition;
   status: string;
   run?: Run;
+  analysis?: FloorAnalysis;
+  projectRepo?: string;
   workerRole: string;
   toolName: (t: string) => string;
   onBack?: () => void;
@@ -146,15 +151,34 @@ export function FloorZoomView({
 }) {
   const [command, setCommand] = useState("");
   const isF46 = floor.floorId === 46;
+  const effectiveStatus = isF46
+    ? "BLOCKED"
+    : status !== "IDLE"
+      ? status
+      : analysis?.status === "READY"
+        ? "SUCCESS"
+        : analysis?.status === "FINDING"
+          ? "PENDING"
+          : "IDLE";
   const accent = isF46
     ? "#fb7185"
-    : status === "SUCCESS" || status === "APPROVED"
+    : effectiveStatus === "SUCCESS" || effectiveStatus === "APPROVED"
       ? "#34d399"
-      : status === "RUNNING"
+      : effectiveStatus === "RUNNING"
         ? "#38bdf8"
-        : "#2dd4bf";
-  const badgeText = isF46 && (status === "IDLE" || status === "BLOCKED") ? "Gesperrt" : STATUS_LABELS[status] ?? status;
-  const { stations, doneCount, summaryLabel } = buildStations(floor, status, run, toolName);
+        : effectiveStatus === "PENDING"
+          ? "#fbbf24"
+          : "#2dd4bf";
+  const badgeText = isF46
+    ? "Gesperrt"
+    : analysis && status === "IDLE"
+      ? analysis.status === "READY"
+        ? "Bereit"
+        : analysis.status === "FINDING"
+          ? "Befund"
+          : "Offen"
+      : STATUS_LABELS[status] ?? status;
+  const { stations, doneCount, summaryLabel } = buildStations(floor, effectiveStatus, run, toolName);
   const progressPct = stations.length ? Math.round((doneCount / stations.length) * 100) : 0;
   const floorEvents = (run?.events ?? []).filter((e) => e.sourceFloor === floor.floorId).slice(0, 4);
 
@@ -391,9 +415,37 @@ export function FloorZoomView({
 
           {/* Live activity card (100% real events or honest status) */}
           <section className="ag-glass-card ag-zoom-card">
-            <strong>Live-Aktivität</strong>
+            <div className="ag-row-between">
+              <strong>{analysis ? `Analyse · ${projectRepo ?? "Projekt"}` : "Live-Aktivität"}</strong>
+              {analysis && <span className="ag-muted-num">{analysis.matchedCount} Treffer</span>}
+            </div>
             <div className="ag-activity-list">
-              {floorEvents.length > 0 ? (
+              {analysis ? (
+                <>
+                  <div className={`ag-activity-item${isF46 ? " locked" : ""}`}>
+                    <span>{analysis.summary}</span>
+                  </div>
+                  {analysis.findings.slice(0, 3).map((item, i) => (
+                    <div key={i} className="ag-activity-item">
+                      <span>{item}</span>
+                    </div>
+                  ))}
+                  {analysis.files.length > 0 && (
+                    <div className="ag-chip-row">
+                      {analysis.files.slice(0, 5).map((file) => (
+                        <span key={file} className="tool-chip">
+                          {file}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {analysis.nextSteps.slice(0, 2).map((step, i) => (
+                    <div key={`ns-${i}`} className="ag-activity-item">
+                      <span>Nächster Schritt: {step}</span>
+                    </div>
+                  ))}
+                </>
+              ) : floorEvents.length > 0 ? (
                 floorEvents.map((ev) => (
                   <div key={ev.eventId} className="ag-activity-item">
                     <span>{ev.message}</span>
@@ -412,7 +464,7 @@ export function FloorZoomView({
                     <span>
                       {isF46
                         ? "ReleaseGate · Veröffentlichung bleibt gesperrt"
-                        : "Noch kein Lauf für diese Etage gestartet"}
+                        : "Noch kein Projekt geladen — tippe + auf dem Turm"}
                     </span>
                     <small>{isF46 ? "gesperrt" : "leer"}</small>
                   </div>

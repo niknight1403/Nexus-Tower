@@ -19,6 +19,7 @@ try{
   await route.fulfill({json:body,headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto(pathToFileURL('dist/NexusTower.html').href);
+ await page.getByRole('button',{name:'Entwicklungsstudio'}).click();
  await page.getByRole('button',{name:'Schnellprüfung starten ↗'}).click();
  await page.getByText('Commit aaaaaaaa · Baum bbbbbbbb',{exact:true}).waitFor();
  await page.getByText('CI zum geprüften Commit: completed · failure · main.',{exact:true}).waitFor();

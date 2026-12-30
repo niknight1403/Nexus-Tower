@@ -16,6 +16,19 @@ import { registerSprintRoutes } from "./sprintRoutes.ts";
 import { registerSprintFloors } from "./sprintFloors.ts";
 import { impressumPage, privacyPage } from "./legalPages.ts";
 import {
+  importGitHubProject,
+  ProjectImportError,
+  parseGitHubRepo,
+} from "./projectImport.ts";
+import {
+  buildCloudComputerStatus,
+  runReadOnlyCloudAnalysis,
+} from "./cloudComputer.ts";
+import type {
+  CloudAnalysisReport,
+  ImportedProjectSnapshot,
+} from "../../../packages/shared-types/src/mission.ts";
+import {
   authConfig,
   authorizationUrl,
   clearCookieHeader,
@@ -312,6 +325,118 @@ app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
 app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
+
+// Active imported project & read-only Cloud Computer state (tenant-isolated in memory when auth mode is active).
+const tenantProjects = new Map<string, ImportedProjectSnapshot>();
+const tenantCloudReports = new Map<string, CloudAnalysisReport>();
+let activeProject: ImportedProjectSnapshot | null = null;
+let lastCloudReport: CloudAnalysisReport | null = null;
+if (!auth) {
+  try {
+    const savedProject = await q("select snapshot from imported_projects where id=$1", "active");
+    if (savedProject[0]?.snapshot) {
+      activeProject = savedProject[0].snapshot as ImportedProjectSnapshot;
+    }
+  } catch {
+    activeProject = null;
+  }
+}
+function currentProjectFor(req: { headers: Record<string, unknown> }): ImportedProjectSnapshot | null {
+  if (!auth) return activeProject;
+  const session = sessions.read(req.headers.cookie as string | undefined);
+  return session?.tenantId ? (tenantProjects.get(session.tenantId) ?? null) : null;
+}
+function currentCloudReportFor(req: { headers: Record<string, unknown> }): CloudAnalysisReport | null {
+  if (!auth) return lastCloudReport;
+  const session = sessions.read(req.headers.cookie as string | undefined);
+  return session?.tenantId ? (tenantCloudReports.get(session.tenantId) ?? null) : null;
+}
+async function storeProjectFor(
+  req: { headers: Record<string, unknown> },
+  snapshot: ImportedProjectSnapshot,
+) {
+  if (auth) {
+    const session = sessions.read(req.headers.cookie as string | undefined);
+    if (!session?.tenantId) throw new ProjectImportError("ANMELDUNG_ERFORDERLICH", 401);
+    tenantProjects.set(session.tenantId, snapshot);
+    return;
+  }
+  await q(
+    "insert into imported_projects(id,repo,branch,commit_sha,snapshot,updated_at) values($1,$2,$3,$4,$5,clock_timestamp()) on conflict(id) do update set repo=excluded.repo,branch=excluded.branch,commit_sha=excluded.commit_sha,snapshot=excluded.snapshot,updated_at=clock_timestamp()",
+    "active",
+    snapshot.repo,
+    snapshot.branch,
+    snapshot.commitSha,
+    JSON.stringify(snapshot),
+  );
+  activeProject = snapshot;
+}
+
+app.get(root + "project", async (req) => ({
+  project: currentProjectFor(req),
+}));
+
+app.post<{ Body: { repo?: unknown; branch?: unknown; focusNote?: unknown } }>(
+  root + "project/import",
+  async (req, rep) => {
+    try {
+      const snapshot = await importGitHubProject(req.body?.repo, {
+        branch: req.body?.branch,
+        focusNote: req.body?.focusNote,
+      });
+      await storeProjectFor(req, snapshot);
+      return rep.code(200).send({ project: snapshot });
+    } catch (e) {
+      if (e instanceof ProjectImportError) {
+        return rep.code(e.statusCode).send({ error: e.message });
+      }
+      return rep.code(502).send({ error: "Repository konnte nicht geladen werden." });
+    }
+  },
+);
+
+app.get<{ Querystring: { repo?: string } }>(root + "cloud", async (req, rep) => {
+  try {
+    let repoOverride: string | null = null;
+    if (typeof req.query?.repo === "string" && req.query.repo.trim()) {
+      repoOverride = parseGitHubRepo(req.query.repo).repo;
+    }
+    const status = await buildCloudComputerStatus({
+      snapshot: currentProjectFor(req),
+      lastReport: currentCloudReportFor(req),
+      repoOverride,
+    });
+    return status;
+  } catch (e) {
+    if (e instanceof ProjectImportError) {
+      return rep.code(e.statusCode).send({ error: e.message });
+    }
+    return rep.code(502).send({ error: "Cloud-Status nicht erreichbar." });
+  }
+});
+
+app.post<{ Body: { repo?: unknown } }>(root + "cloud/analyze", async (req, rep) => {
+  try {
+    let repoOverride: string | null = null;
+    if (typeof req.body?.repo === "string" && req.body.repo.trim()) {
+      repoOverride = parseGitHubRepo(req.body.repo).repo;
+    }
+    const report = await runReadOnlyCloudAnalysis(currentProjectFor(req), repoOverride);
+    if (auth) {
+      const session = sessions.read(req.headers.cookie as string | undefined);
+      if (session?.tenantId) tenantCloudReports.set(session.tenantId, report);
+    } else {
+      lastCloudReport = report;
+    }
+    return rep.code(200).send({ report });
+  } catch (e) {
+    if (e instanceof ProjectImportError) {
+      return rep.code(e.statusCode).send({ error: e.message });
+    }
+    return rep.code(502).send({ error: "Read-Only-Analyse fehlgeschlagen." });
+  }
+});
+
 app.post(root+"tools/check",async(req,rep)=>{
  if(auth)return rep.code(403).send({error:"Werkzeugprüfung nur im lokalen Einzelbetrieb"});
  return await toolCheck();

@@ -1,31 +1,22 @@
 import React from "react";
 import type { FloorDefinition } from "../../../packages/shared-types/src/tower.ts";
+import {
+  MISSION_CLUSTERS,
+  type MissionClusterId,
+  type MissionClusterReport,
+} from "../../../packages/shared-types/src/mission.ts";
 
-const STATUS_LABELS: Record<string, string> = {
-  IDLE: "Ausstehend",
-  RUNNING: "Aktiv",
-  SUCCESS: "Abgeschlossen",
-  BLOCKED: "Gesperrt",
-  FAILED: "Fehler",
-  QUEUED: "Wartet",
-  PENDING: "Freigabe",
-  APPROVED: "Freigegeben",
-  REJECTED: "Abgelehnt",
-};
-
-const CALLOUT_CONFIG: Array<{
-  floorId: number;
+const CALLOUT_LAYOUT: Array<{
+  id: MissionClusterId;
   side: "left" | "right";
   topPct: number;
-  accent: string;
   anchorY: number;
-  shortTitle?: string;
+  shortTitle: string;
 }> = [
-  { floorId: 50, side: "left", topPct: 10, accent: "#a78bfa", anchorY: 112 },
-  { floorId: 46, side: "right", topPct: 22, accent: "#fb7185", anchorY: 146, shortTitle: "Release-Gate" },
-  { floorId: 10, side: "left", topPct: 40, accent: "#38bdf8", anchorY: 206, shortTitle: "Debugger" },
-  { floorId: 9, side: "right", topPct: 55, accent: "#2dd4bf", anchorY: 242, shortTitle: "Tests" },
-  { floorId: 5, side: "left", topPct: 68, accent: "#2dd4bf", anchorY: 280, shortTitle: "Schwarm" },
+  { id: "develop", side: "left", topPct: 16, anchorY: 140, shortTitle: "Weiterentwicklung" },
+  { id: "analyze", side: "right", topPct: 29, anchorY: 186, shortTitle: "Analyse & Tests" },
+  { id: "agents", side: "left", topPct: 52, anchorY: 248, shortTitle: "Projekte & Agenten" },
+  { id: "innovate", side: "right", topPct: 65, anchorY: 294, shortTitle: "Innovationen" },
 ];
 
 function toneFor(floorId: number, status: string, fallback: string) {
@@ -37,23 +28,20 @@ function toneFor(floorId: number, status: string, fallback: string) {
   return fallback;
 }
 
-function labelFor(floorId: number, status: string) {
-  if (floorId === 46 && (status === "IDLE" || status === "BLOCKED")) return "Gesperrt";
-  return STATUS_LABELS[status] ?? status;
-}
-
 export function GlassTower3D({
   floors,
   selectedId,
-  activeCluster,
+  clusterReports,
   stateOf,
   onSelectFloor,
+  onOpenImport,
 }: {
   floors: FloorDefinition[];
   selectedId: number;
-  activeCluster: string | null;
+  clusterReports?: MissionClusterReport[];
   stateOf: (id: number) => string;
   onSelectFloor: (id: number) => void;
+  onOpenImport: () => void;
 }) {
   // Architectural tiers bottom -> top representing real clusters in the 51-floor stack
   const tiers = [
@@ -136,10 +124,10 @@ export function GlassTower3D({
 
         {/* Subtle connector lines to callouts */}
         <g stroke="rgba(148, 197, 255, 0.34)" strokeWidth="1" strokeDasharray="2 3">
-          {CALLOUT_CONFIG.map((c) => {
+          {CALLOUT_LAYOUT.map((c) => {
             const x1 = c.side === "left" ? 132 : 228;
             const x2 = c.side === "left" ? 96 : 264;
-            return <line key={c.floorId} x1={x1} y1={c.anchorY} x2={x2} y2={c.anchorY} />;
+            return <line key={c.id} x1={x1} y1={c.anchorY} x2={x2} y2={c.anchorY} />;
           })}
         </g>
 
@@ -150,7 +138,6 @@ export function GlassTower3D({
           const st = stateOf(tier.id);
           const color = toneFor(tier.id, st, tier.c);
           const isSelected = selectedId === tier.id;
-          const clusterDim = activeCluster && activeCluster !== fl.cluster;
           const cx = 180;
           const dy = Math.round(tier.w * 0.31);
           const topY = tier.y;
@@ -165,11 +152,11 @@ export function GlassTower3D({
             <g
               key={tier.id}
               className={`ag-tier${isSelected ? " selected" : ""}${st === "RUNNING" ? " running" : ""}`}
-              style={{ opacity: clusterDim ? 0.42 : 1, cursor: "pointer" }}
+              style={{ cursor: "pointer" }}
               onClick={() => onSelectFloor(tier.id)}
               role="button"
               tabIndex={0}
-              aria-label={`${fl.code} ${fl.name} · ${labelFor(tier.id, st)}`}
+              aria-label={`${fl.code} ${fl.name} öffnen`}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
@@ -265,31 +252,42 @@ export function GlassTower3D({
         <line x1="180" y1="70" x2="180" y2="80" stroke="#c4b5fd" strokeWidth="1.2" />
       </svg>
 
-      {/* Dynamic interactive frosted-glass callout badges */}
-      {CALLOUT_CONFIG.map((cfg) => {
-        const fl = floors[cfg.floorId];
-        if (!fl) return null;
-        const st = stateOf(cfg.floorId);
-        const color = toneFor(cfg.floorId, st, cfg.accent);
-        const stLabel = labelFor(cfg.floorId, st);
-        const isSelected = selectedId === cfg.floorId;
+      {/* Exactly 4 structured mission cluster callouts */}
+      {CALLOUT_LAYOUT.map((layout) => {
+        const spec = MISSION_CLUSTERS.find((m) => m.id === layout.id)!;
+        const report = clusterReports?.find((r) => r.id === layout.id);
+        const isSelected = selectedId === spec.representativeFloorId;
+        const subText = report
+          ? `${report.readyCount} bereit · ${report.findingCount} Lücken${report.lockedCount ? ` · ${report.lockedCount} 🔒` : ""}`
+          : `${spec.floorIds.length} Etagen bereit`;
         return (
           <button
-            key={cfg.floorId}
+            key={layout.id}
             type="button"
-            className={`ag-callout ${cfg.side}${isSelected ? " selected" : ""}`}
-            style={{ top: `${cfg.topPct}%`, ["--ag-accent" as string]: color }}
-            onClick={() => onSelectFloor(cfg.floorId)}
-            aria-label={`${fl.code} ${fl.name} öffnen — Status ${stLabel}`}
+            className={`ag-callout ${layout.side}${isSelected ? " selected" : ""}`}
+            style={{ top: `${layout.topPct}%`, ["--ag-accent" as string]: spec.accent }}
+            onClick={() => onSelectFloor(spec.representativeFloorId)}
+            aria-label={`${spec.title} öffnen — ${subText}`}
           >
             <span className="ag-callout-title">
-              <span className="ag-dot" style={{ background: color, boxShadow: `0 0 8px ${color}` }} />
-              <strong>{fl.code}</strong> {cfg.shortTitle ?? fl.name}
+              <span className="ag-dot" style={{ background: spec.accent }} />
+              <strong>{layout.shortTitle}</strong>
             </span>
-            <span className="ag-callout-sub">{stLabel}</span>
+            <span className="ag-callout-sub">{subText}</span>
           </button>
         );
       })}
+
+      {/* Prominent always-visible + button directly on the tower */}
+      <button
+        type="button"
+        className="ag-tower-fab"
+        onClick={onOpenImport}
+        aria-label="Projekt in das Hochhaus laden"
+        title="GitHub-Repository in das Hochhaus laden"
+      >
+        <span aria-hidden="true">+</span>
+      </button>
     </div>
   );
 }

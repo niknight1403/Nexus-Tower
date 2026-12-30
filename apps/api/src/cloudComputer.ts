@@ -1,0 +1,293 @@
+import type {
+  CloudAnalysisReport,
+  CloudCheckItem,
+  CloudComputerStatus,
+  CloudWorkflowRun,
+  ImportedProjectSnapshot,
+} from "../../../packages/shared-types/src/mission.ts";
+import { fetchGitHubBounded, isValidBranchName, parseGitHubRepo } from "./projectImport.ts";
+
+const SUPPORTED_SANDBOX_PROVIDERS = ["e2b", "freestyle", "daytona"] as const;
+
+export function buildCodespacesUrl(repo: string | null, branch?: string | null): string | null {
+  if (!repo) return null;
+  try {
+    const target = parseGitHubRepo(repo, branch ?? undefined);
+    const base = `https://codespaces.new/${target.owner}/${target.name}`;
+    if (target.branch && isValidBranchName(target.branch)) {
+      return `${base}?ref=${encodeURIComponent(target.branch)}`;
+    }
+    return base;
+  } catch {
+    return null;
+  }
+}
+
+export function getSandboxAdapterStatus(env: NodeJS.ProcessEnv = process.env): CloudComputerStatus["sandboxAdapter"] {
+  const providerRaw = (env.NEXUS_SANDBOX_PROVIDER ?? "").trim().toLowerCase();
+  const hasKey = Boolean((env.NEXUS_SANDBOX_API_KEY ?? "").trim());
+  const validProvider = SUPPORTED_SANDBOX_PROVIDERS.includes(
+    providerRaw as (typeof SUPPORTED_SANDBOX_PROVIDERS)[number],
+  )
+    ? providerRaw
+    : null;
+
+  if (validProvider && hasKey) {
+    return {
+      status: "configured",
+      provider: validProvider,
+      label: `Konfiguriert · ${validProvider.toUpperCase()}`,
+      supportedProviders: SUPPORTED_SANDBOX_PROVIDERS,
+      note: "API-Schlüssel ist über Umgebungsvariablen hinterlegt (niemals im Client sichtbar).",
+    };
+  }
+
+  return {
+    status: "optional_unconfigured",
+    provider: validProvider,
+    label: "Optional · nicht konfiguriert",
+    supportedProviders: SUPPORTED_SANDBOX_PROVIDERS,
+    note: "Setze NEXUS_SANDBOX_PROVIDER (e2b, freestyle oder daytona) und NEXUS_SANDBOX_API_KEY, um eine zusätzliche Remote-Sandbox anzubinden.",
+  };
+}
+
+export async function fetchGitHubWorkflowRuns(
+  repo: string,
+  branch?: string | null,
+): Promise<{
+  status: "live" | "empty" | "unavailable";
+  runs: CloudWorkflowRun[];
+  note: string;
+}> {
+  const target = parseGitHubRepo(repo, branch ?? undefined);
+  const query = target.branch ? `&branch=${encodeURIComponent(target.branch)}` : "";
+  try {
+    const res = await fetchGitHubBounded(
+      `/repos/${target.owner}/${target.name}/actions/runs?per_page=8${query}`,
+      { maxBytes: 500_000, timeoutMs: 8_000 },
+    );
+    if (res.status === 403 || res.status === 429) {
+      return {
+        status: "unavailable",
+        runs: [],
+        note: "GitHub-API-Ratenlimit erreicht. Optionales GITHUB_TOKEN erhöht das Kontingent.",
+      };
+    }
+    if (!res.ok) {
+      return {
+        status: "unavailable",
+        runs: [],
+        note: `Workflow-Läufe konnten nicht geladen werden (HTTP ${res.status}).`,
+      };
+    }
+    const json = JSON.parse(res.text) as {
+      workflow_runs?: Array<{
+        id: number;
+        name?: string;
+        status?: string;
+        conclusion?: string | null;
+        head_branch?: string;
+        head_sha?: string;
+        html_url?: string;
+        event?: string;
+        created_at?: string;
+      }>;
+    };
+    const runs: CloudWorkflowRun[] = (json.workflow_runs ?? []).slice(0, 8).map((r) => ({
+      id: r.id,
+      name: r.name ?? "Workflow",
+      status: r.status ?? "unknown",
+      conclusion: r.conclusion ?? null,
+      branch: r.head_branch ?? "",
+      sha: (r.head_sha ?? "").slice(0, 8),
+      htmlUrl: typeof r.html_url === "string" && r.html_url.startsWith("https://github.com/")
+        ? r.html_url
+        : `https://github.com/${target.owner}/${target.name}/actions`,
+      event: r.event ?? "push",
+      createdAt: r.created_at ?? "",
+    }));
+    if (!runs.length) {
+      return {
+        status: "empty",
+        runs: [],
+        note: "Für dieses Repository / diesen Branch wurden keine aktuellen GitHub-Actions-Läufe gefunden.",
+      };
+    }
+    return {
+      status: "live",
+      runs,
+      note: "Echte letzte Läufe direkt von der GitHub-API geladen.",
+    };
+  } catch {
+    return {
+      status: "unavailable",
+      runs: [],
+      note: "GitHub-Actions-API war im Zeitlimit nicht erreichbar.",
+    };
+  }
+}
+
+/**
+ * Runs a strictly read-only network & repository hygiene check (no shell / no RCE).
+ */
+export async function runReadOnlyCloudAnalysis(
+  snapshot: ImportedProjectSnapshot | null,
+  repoOverride?: string | null,
+): Promise<CloudAnalysisReport> {
+  const started = Date.now();
+  const checks: CloudCheckItem[] = [];
+  const rawRepo = repoOverride ?? snapshot?.repo ?? null;
+
+  if (!rawRepo) {
+    checks.push({
+      id: "repo",
+      label: "Projekt geladen",
+      status: "info",
+      detail: "Noch kein Repository geladen. Nutze den +-Button am Turm.",
+    });
+    return {
+      repo: null,
+      branch: null,
+      checkedAt: new Date().toISOString(),
+      durationMs: Date.now() - started,
+      mode: "read-only",
+      checks,
+    };
+  }
+
+  const target = parseGitHubRepo(rawRepo, snapshot?.branch);
+  try {
+    const res = await fetchGitHubBounded(`/repos/${target.owner}/${target.name}`, {
+      maxBytes: 250_000,
+      timeoutMs: 6_000,
+    });
+    if (res.ok) {
+      const json = JSON.parse(res.text) as {
+        default_branch?: string;
+        pushed_at?: string;
+        visibility?: string;
+        open_issues_count?: number;
+      };
+      checks.push({
+        id: "github-network",
+        label: "GitHub-Netzwerkzugriff",
+        status: "ok",
+        detail: `api.github.com erreichbar · Sichtbarkeit: ${json.visibility ?? "public"} · Branch: ${json.default_branch ?? "main"}`,
+      });
+      checks.push({
+        id: "issues",
+        label: "Offene Aufgaben (Issues)",
+        status: (json.open_issues_count ?? 0) > 25 ? "warn" : "info",
+        detail: `${json.open_issues_count ?? 0} offene Issues · letzter Push: ${(json.pushed_at ?? "").slice(0, 10) || "unbekannt"}`,
+      });
+    } else {
+      checks.push({
+        id: "github-network",
+        label: "GitHub-Netzwerkzugriff",
+        status: "warn",
+        detail: `HTTP ${res.status} von api.github.com erhalten.`,
+      });
+    }
+  } catch {
+    checks.push({
+      id: "github-network",
+      label: "GitHub-Netzwerkzugriff",
+      status: "warn",
+      detail: "api.github.com war im Zeitlimit nicht erreichbar.",
+    });
+  }
+
+  if (snapshot && snapshot.repo.toLowerCase() === target.repo.toLowerCase()) {
+    const paths = snapshot.samplePaths;
+    const hasTestsCluster = snapshot.clusters.find((c) => c.id === "analyze");
+    const hasWorkflows = snapshot.keyFiles.some((k) => k.path.startsWith(".github/workflows/"));
+    checks.push({
+      id: "readme",
+      label: "README & Einstieg",
+      status: snapshot.readmeExcerpt ? "ok" : "warn",
+      detail: snapshot.readmeExcerpt
+        ? `README vorhanden (${snapshot.readmeExcerpt.length}+ Zeichen).`
+        : "Kein README erkannt.",
+    });
+    checks.push({
+      id: "ci",
+      label: "CI / GitHub Actions",
+      status: hasWorkflows ? "ok" : "warn",
+      detail: hasWorkflows
+        ? "Workflow-Konfiguration unter .github/workflows/ gefunden."
+        : "Noch kein Workflow im Dateibaum erkannt.",
+    });
+    checks.push({
+      id: "f46-gate",
+      label: "F46 Release-Guard",
+      status: "ok",
+      detail: "Strikt LOCKED — keine automatische Freigabe oder Umgehung.",
+    });
+    checks.push({
+      id: "tree-summary",
+      label: "Cluster-Verteilung",
+      status: "info",
+      detail: `${snapshot.filesCount} Dateien auf 4 Missions-Cluster (${hasTestsCluster ? hasTestsCluster.floorCount : 12} Analyse-Etagen, Stichprobe ${paths.length}).`,
+    });
+  }
+
+  return {
+    repo: target.repo,
+    branch: target.branch ?? snapshot?.branch ?? null,
+    checkedAt: new Date().toISOString(),
+    durationMs: Date.now() - started,
+    mode: "read-only",
+    checks,
+  };
+}
+
+export async function buildCloudComputerStatus(params: {
+  snapshot: ImportedProjectSnapshot | null;
+  lastReport: CloudAnalysisReport | null;
+  repoOverride?: string | null;
+}): Promise<CloudComputerStatus> {
+  const repo = params.repoOverride ?? params.snapshot?.repo ?? null;
+  const branch = params.snapshot?.branch ?? null;
+  const tokenConfigured = Boolean(process.env.GITHUB_TOKEN?.trim());
+
+  let actions: CloudComputerStatus["actions"];
+  if (!repo) {
+    actions = {
+      status: "needs-repo",
+      tokenConfigured,
+      runsUrl: null,
+      runs: [],
+      note: "Lade zuerst ein Repo über den +-Button am Turm, um echte GitHub-Actions-Läufe zu sehen.",
+    };
+  } else {
+    const live = await fetchGitHubWorkflowRuns(repo, branch);
+    actions = {
+      status: live.status,
+      tokenConfigured,
+      runsUrl: `https://github.com/${repo}/actions`,
+      runs: live.runs,
+      note: live.note,
+    };
+  }
+
+  const codespacesUrl = buildCodespacesUrl(repo, branch);
+  return {
+    repo,
+    branch,
+    checkedAt: new Date().toISOString(),
+    codespaces: {
+      status: codespacesUrl ? "live" : "needs-repo",
+      launchUrl: codespacesUrl,
+      quotaSummary: "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte",
+      note: "Startet einen vollwertigen Linux-Cloud-Computer mit Terminal & Netzwerk direkt im GitHub-Konto (harter Quota-Stopp).",
+    },
+    actions,
+    analysisWorker: {
+      status: "live",
+      mode: "read-only",
+      lastReport: params.lastReport,
+      note: "Sichere Read-Only-Prüfungen ohne offene Public-Shell oder RCE auf dem Render-Free-Tier.",
+    },
+    sandboxAdapter: getSandboxAdapterStatus(),
+  };
+}

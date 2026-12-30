@@ -21,6 +21,7 @@ try {
     );
     if (!offline)
       await page.getByText("API VERBUNDEN", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Mehr" }).click();
     await page.locator("#tower > summary").click();
     assert.equal(await page.locator(".shaft button").count(), 51);
     assert.equal(await page.locator(".floor-card .floor-agent").count(), 51);
@@ -76,6 +77,7 @@ try {
         }),
       );
       await page.reload();
+      await page.getByRole("button", { name: "Mehr" }).click();
       await page.locator("#tower > summary").click();
       await page.getByText("AI Engineering · Entwicklungsauftrag").click();
       await page.getByLabel(/Loop Engineering/).selectOption("3");
