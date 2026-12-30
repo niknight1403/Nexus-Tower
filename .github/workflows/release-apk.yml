@@ -130,9 +130,87 @@ jobs:
             export KEYSTORE="$signing/release.jks"
             export KEY_PASSFILE="$signing/key.pass"
             export KEY_ALIAS="$ANDROID_KEY_ALIAS"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
             printf '%s' "$ANDROID_KEYSTORE_PASSWORD" > "$PASSFILE"
             printf '%s' "$ANDROID_KEY_PASSWORD" > "$KEY_PASSFILE"
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" > "$signing/ks.raw.b64"
+            tr -d ' \t\r\n' < "$signing/ks.raw.b64" > "$signing/ks.clean.b64"
+
+            # Geheimnisfreie Formatdiagnose (nur Zahlen und Statuswerte, niemals Inhalte/Zeichen/Alias).
+            python3 - <<'PY' "$signing/ks.raw.b64" "$signing/ks.clean.b64"
+          import pathlib, re, sys
+          raw = pathlib.Path(sys.argv[1]).read_bytes()
+          clean = pathlib.Path(sys.argv[2]).read_bytes()
+          ws_removed = len(raw) - len(clean)
+          text = clean.decode("latin1")
+          bad_count = len(re.findall(r"[^A-Za-z0-9+/=]", text))
+          starts_quote = text.startswith(('"', "'")) or text.endswith(('"', "'"))
+          stripped_eq = text.rstrip("=")
+          eq_inside = "=" in stripped_eq
+          eq_tail = len(text) - len(stripped_eq)
+          print(f"Keystore-Base64-Diagnose: raw_len={len(raw)}, clean_len={len(clean)}, ws_removed={ws_removed}, mod4={len(clean) % 4}, non_b64_chars={bad_count}, trailing_eq={eq_tail}, eq_inside={eq_inside}, edge_quotes={starts_quote}")
+          if len(clean) == 0:
+              print("::error::ANDROID_KEYSTORE_BASE64 ist nach Whitespace-Bereinigung leer.")
+              sys.exit(1)
+          if bad_count > 0:
+              print(f"::error::ANDROID_KEYSTORE_BASE64 enthält {bad_count} Zeichen außerhalb des Base64-Alphabets (z. B. Anführungszeichen, Prompt-Text oder Sonderzeichen).")
+              sys.exit(1)
+          if len(clean) % 4 != 0 or eq_tail > 2 or eq_inside:
+              print("::error::ANDROID_KEYSTORE_BASE64 ist abgeschnitten oder falsch gepaddet (clean_len % 4 != 0 oder ungültiges '='-Padding).")
+              sys.exit(1)
+          PY
+
+            if ! base64 --decode < "$signing/ks.clean.b64" > "$KEYSTORE"; then
+              echo "::error::base64 --decode ist fehlgeschlagen (ungültiger Base64-Inhalt)."
+              exit 1
+            fi
+
+            python3 - <<'PY' "$KEYSTORE"
+          import pathlib, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()
+          size = len(data)
+          if data[:4] == b"\xfe\xed\xfe\xed":
+              kind = "JKS"
+          elif data[:1] == b"\x30":
+              kind = "PKCS12_or_DER"
+          elif data.startswith(b"-----"):
+              kind = "PEM_text"
+          elif data.startswith(b"PK\x03\x04"):
+              kind = "ZIP_or_APK"
+          else:
+              kind = "unknown"
+          print(f"Keystore-Binary-Diagnose: decoded_bytes={size}, detected_format={kind}")
+          if size < 100:
+              print("::error::Decodierter Keystore ist zu klein (< 100 Bytes) und kann kein gültiger Keystore sein.")
+              sys.exit(1)
+          PY
+
+            kt_code=0
+            keytool_out=$(keytool -list -keystore "$KEYSTORE" -storepass:file "$PASSFILE" 2>&1) || kt_code=$?
+            if (( kt_code != 0 )); then
+              if printf '%s' "$keytool_out" | grep -qi "password was incorrect"; then
+                kt_reason="password_incorrect"
+              elif printf '%s' "$keytool_out" | grep -qi "EOFException"; then
+                kt_reason="eof_truncated"
+              elif printf '%s' "$keytool_out" | grep -qi "Invalid keystore format\|Unrecognized keystore format\|DerInputStream"; then
+                kt_reason="invalid_format"
+              else
+                kt_reason="other_keytool_error"
+              fi
+              echo "::error::keytool -list fehlgeschlagen (exit=$kt_code, reason=$kt_reason)."
+              exit 1
+            fi
+            kt_entries=$(printf '%s\n' "$keytool_out" | grep -c 'PrivateKeyEntry' || true)
+            if keytool -list -keystore "$KEYSTORE" -storepass:file "$PASSFILE" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+              alias_found="true"
+            else
+              alias_found="false"
+            fi
+            kt_store_type=$(printf '%s\n' "$keytool_out" | awk -F': ' '/^Keystore type:/{print $2; exit}')
+            echo "Keystore-keytool-Diagnose: store_type=${kt_store_type:-unknown}, private_key_entries=$kt_entries, alias_found=$alias_found"
+            if [[ "$alias_found" != "true" ]]; then
+              echo "::error::ANDROID_KEY_ALIAS wurde im Keystore nicht gefunden."
+              exit 1
+            fi
             suffix=""
           else
             export KEYSTORE="$signing/ci-test.p12"
