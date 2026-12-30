@@ -171,8 +171,11 @@ export interface CloudComputerStatus {
   checkedAt: string;
   codespaces: {
     status: "live" | "needs-repo";
+    connected: boolean;
+    tokenConfigured: boolean;
     launchUrl: string | null;
     quotaSummary: string;
+    items: CloudCodespaceItem[];
     note: string;
   };
   actions: {
@@ -217,4 +220,14 @@ export interface RepoListResponse {
   cached: boolean;
   fetchedAt: string;
   note?: string;
+}
+
+export interface CloudCodespaceItem {
+  name: string;
+  displayName: string;
+  repository: string | null;
+  state: string;
+  machine: string | null;
+  webUrl: string | null;
+  createdAt: string | null;
 }

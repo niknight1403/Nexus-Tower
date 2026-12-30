@@ -16,6 +16,11 @@ import {
   buildCodespacesUrl,
   getSandboxAdapterStatus,
   parseWorkflowRunsFromActionsHtml,
+  validateCodespaceName,
+  mapGitHubCodespaces,
+  listGitHubCodespaces,
+  createGitHubCodespace,
+  controlGitHubCodespace,
 } from "../apps/api/src/cloudComputer.ts";
 import { MISSION_CLUSTERS } from "../packages/shared-types/src/mission.ts";
 import { floors } from "../packages/floor-engine/src/engine.ts";
@@ -356,6 +361,97 @@ test("listGitHubRepositories falls back to HTML on HTTP 403/429 and caches for 5
     assert.equal(htmlCalls, 2);
   } finally {
     clearRepoListCache();
+    if (prevToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = prevToken;
+  }
+});
+
+test("validateCodespaceName enforces safe lowercase alphanumeric-dash identifiers", () => {
+  assert.equal(validateCodespaceName("fuzzy-space-guacamole-123"), "fuzzy-space-guacamole-123");
+  for (const bad of ["../x", "Bad_Name", "a/b", "x?y=1", "ab", "name;rm"]) {
+    assert.throws(() => validateCodespaceName(bad), ProjectImportError, `expected reject: ${bad}`);
+  }
+});
+
+test("mapGitHubCodespaces extracts safe fields and caps at 10 items", () => {
+  const items = mapGitHubCodespaces({
+    codespaces: [
+      {
+        name: "silver-space-01",
+        display_name: "Nexus Dev",
+        repository: { full_name: "niknight1403/Nexus-Tower" },
+        state: "Available",
+        machine: { display_name: "2 cores, 8 GB RAM, 32 GB storage" },
+        web_url: "https://silver-space-01.github.dev",
+        created_at: "2026-12-30T03:00:00Z",
+      },
+      {
+        name: "INVALID/NAME",
+        display_name: "Drop me",
+      },
+    ],
+  });
+  assert.equal(items.length, 1);
+  assert.equal(items[0].name, "silver-space-01");
+  assert.equal(items[0].state, "Available");
+  assert.equal(items[0].machine, "2 cores, 8 GB RAM, 32 GB storage");
+  assert.equal(items[0].webUrl, "https://silver-space-01.github.dev");
+});
+
+test("Codespaces API fails closed without GITHUB_TOKEN and works with mocked token", async () => {
+  const prevToken = process.env.GITHUB_TOKEN;
+  delete process.env.GITHUB_TOKEN;
+  try {
+    const disconnected = await listGitHubCodespaces();
+    assert.equal(disconnected.connected, false);
+    assert.equal(disconnected.tokenConfigured, false);
+    assert.deepEqual(disconnected.items, []);
+
+    await assert.rejects(
+      () => createGitHubCodespace("niknight1403/Nexus-Tower", "main"),
+      /GITHUB_TOKEN_REQUIRED/,
+    );
+    await assert.rejects(
+      () => controlGitHubCodespace("silver-space-01", "start"),
+      /GITHUB_TOKEN_REQUIRED/,
+    );
+
+    process.env.GITHUB_TOKEN = "dummy-test-token-value";
+    const created = await createGitHubCodespace("niknight1403/Nexus-Tower", "main", {
+      poster: async (path, body) => {
+        assert.equal(path, "/repos/niknight1403/Nexus-Tower/codespaces");
+        assert.equal(body?.machine, "basicLinux32gb");
+        assert.equal(body?.ref, "main");
+        return {
+          status: 201,
+          ok: true,
+          text: JSON.stringify({
+            name: "nexus-free-vm-01",
+            display_name: "nexus-free-vm-01",
+            repository: { full_name: "niknight1403/Nexus-Tower" },
+            state: "Starting",
+            machine: { display_name: "2 cores" },
+            web_url: "https://nexus-free-vm-01.github.dev",
+          }),
+        };
+      },
+    });
+    assert.equal(created.name, "nexus-free-vm-01");
+    assert.equal(created.state, "Starting");
+
+    const stopped = await controlGitHubCodespace("nexus-free-vm-01", "stop", {
+      poster: async (path) => {
+        assert.equal(path, "/user/codespaces/nexus-free-vm-01/stop");
+        return {
+          status: 200,
+          ok: true,
+          text: JSON.stringify({ state: "ShuttingDown" }),
+        };
+      },
+    });
+    assert.equal(stopped.action, "stop");
+    assert.equal(stopped.state, "ShuttingDown");
+  } finally {
     if (prevToken === undefined) delete process.env.GITHUB_TOKEN;
     else process.env.GITHUB_TOKEN = prevToken;
   }

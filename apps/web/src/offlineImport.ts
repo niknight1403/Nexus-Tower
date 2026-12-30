@@ -368,9 +368,12 @@ export async function loadOfflineCloudStatus(
     checkedAt: new Date().toISOString(),
     codespaces: {
       status: repo ? "live" : "needs-repo",
+      connected: false,
+      tokenConfigured: false,
       launchUrl: repo ? `https://codespaces.new/${repo}${branch ? `?ref=${encodeURIComponent(branch)}` : ""}` : null,
       quotaSummary: "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte",
-      note: "Startet einen Linux-Cloud-Computer mit Terminal & Netzwerk direkt im GitHub-Konto.",
+      items: [],
+      note: "Direktlink funktioniert sofort im Browser. Für Fernsteuerung (Start/Stop/Neu anlegen) auf dem Server GITHUB_TOKEN setzen.",
     },
     actions: {
       status: actionsStatus,

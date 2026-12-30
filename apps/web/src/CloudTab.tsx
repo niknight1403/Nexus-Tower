@@ -16,21 +16,43 @@ function conclusionTone(status: string, conclusion: string | null) {
   return "warn";
 }
 
+function codespaceStateLabel(state: string) {
+  const s = state.toLowerCase();
+  if (s === "available") return "Läuft";
+  if (s === "starting" || s === "queued" || s === "rebuilding") return "Startet";
+  if (s === "shutdown" || s === "stopped") return "Gestoppt";
+  if (s === "shuttingdown") return "Stoppt";
+  return state;
+}
+
+function codespaceStateTone(state: string) {
+  const s = state.toLowerCase();
+  if (s === "available") return "ok";
+  if (s === "starting" || s === "queued" || s === "rebuilding" || s === "shuttingdown") return "info";
+  return "muted";
+}
+
 export function CloudTab({
   status,
   loading,
   analyzing,
+  codespaceBusy,
   error,
   onRefresh,
   onAnalyze,
+  onCreateCodespace,
+  onControlCodespace,
   onOpenImport,
 }: {
   status: CloudComputerStatus | null;
   loading: boolean;
   analyzing: boolean;
+  codespaceBusy: string | null;
   error: string;
   onRefresh: () => void;
   onAnalyze: () => void;
+  onCreateCodespace: () => void;
+  onControlCodespace: (name: string, action: "start" | "stop") => void;
   onOpenImport: () => void;
 }) {
   const cs = status?.codespaces;
@@ -68,19 +90,89 @@ export function CloudTab({
             <small>FULL VM · TERMINAL & NETZWERK</small>
             <h3>GitHub Codespaces</h3>
           </div>
-          <span className={`ag-mini-chip ${cs?.status === "live" ? "ok" : "warn"}`}>
-            {cs?.status === "live" ? "Live · frei" : "Repo nötig"}
+          <span
+            className={`ag-mini-chip ${
+              cs?.connected ? "ok" : cs?.status === "live" ? "info" : "warn"
+            }`}
+          >
+            {cs?.connected
+              ? "Verbunden"
+              : cs?.status === "live"
+                ? "Bereit · Token für Fernsteuerung"
+                : "Repo nötig"}
           </span>
         </div>
         <p>
           {cs?.quotaSummary ?? "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte"}
         </p>
         <p className="ag-cloud-note">
-          {cs?.note ?? "Startet einen Linux-Cloud-Computer mit vollem Terminal & Netzwerk im GitHub-Konto (harter Quota-Stopp)."}
+          {cs?.note ??
+            "Direktlink funktioniert sofort im Browser. Für Fernsteuerung (Start/Stop/Neu anlegen) auf Render GITHUB_TOKEN mit minimalen Rechten setzen: Codespaces (Read & write), Metadata (Read), optional Contents & Actions (Read)."}
         </p>
+
+        {cs?.connected && cs.items.length > 0 && (
+          <div className="ag-runs-list" aria-label="Vorhandene GitHub Codespaces">
+            {cs.items.map((item) => {
+              const running = item.state.toLowerCase() === "available";
+              const itemBusy = codespaceBusy === item.name;
+              return (
+                <div key={item.name} className="ag-cs-row">
+                  <div className="ag-run-main">
+                    <strong>{item.displayName}</strong>
+                    <small>
+                      {item.repository ?? "Repository offen"}
+                      {item.machine ? ` · ${item.machine}` : ""}
+                    </small>
+                  </div>
+                  <div className="ag-cs-controls">
+                    <span className={`ag-mini-chip ${codespaceStateTone(item.state)}`}>
+                      {codespaceStateLabel(item.state)}
+                    </span>
+                    {item.webUrl && (
+                      <a
+                        className="ag-cs-btn"
+                        href={item.webUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Öffnen ↗
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="ag-cs-btn"
+                      disabled={itemBusy || codespaceBusy !== null}
+                      onClick={() => onControlCodespace(item.name, running ? "stop" : "start")}
+                    >
+                      {itemBusy ? "…" : running ? "Stop" : "Start"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         <div className="ag-cloud-actions">
+          {cs?.connected && status?.repo && (
+            <button
+              type="button"
+              className="primary"
+              disabled={codespaceBusy !== null}
+              onClick={onCreateCodespace}
+            >
+              {codespaceBusy === "__create__"
+                ? "Startet Codespace …"
+                : "Neuen 2-Core-Codespace starten (frei)"}
+            </button>
+          )}
           {cs?.launchUrl ? (
-            <a className="ag-link-primary" href={cs.launchUrl} target="_blank" rel="noopener noreferrer">
+            <a
+              className={cs.connected ? "ag-link-secondary" : "ag-link-primary"}
+              href={cs.launchUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               In Codespaces öffnen ↗
             </a>
           ) : (

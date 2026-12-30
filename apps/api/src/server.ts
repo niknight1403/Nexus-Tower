@@ -23,6 +23,8 @@ import {
 } from "./projectImport.ts";
 import {
   buildCloudComputerStatus,
+  controlGitHubCodespace,
+  createGitHubCodespace,
   runReadOnlyCloudAnalysis,
 } from "./cloudComputer.ts";
 import type {
@@ -453,6 +455,65 @@ app.post<{ Body: { repo?: unknown } }>(root + "cloud/analyze", async (req, rep) 
     return rep.code(502).send({ error: "Read-Only-Analyse fehlgeschlagen." });
   }
 });
+
+app.post<{ Body: { repo?: unknown; branch?: unknown } }>(
+  root + "cloud/codespaces",
+  async (req, rep) => {
+    try {
+      const active = currentProjectFor(req);
+      const repoInput =
+        typeof req.body?.repo === "string" && req.body.repo.trim()
+          ? req.body.repo
+          : active?.repo;
+      if (!repoInput) {
+        return rep.code(400).send({ error: "Bitte zuerst ein Repository angeben oder laden." });
+      }
+      const branchInput =
+        typeof req.body?.branch === "string" && req.body.branch.trim()
+          ? req.body.branch
+          : active && active.repo.toLowerCase() === repoInput.trim().toLowerCase()
+            ? active.branch
+            : undefined;
+      const codespace = await createGitHubCodespace(repoInput, branchInput);
+      return rep.code(201).send({ codespace });
+    } catch (e) {
+      if (e instanceof ProjectImportError) {
+        return rep.code(e.statusCode).send({ error: e.message });
+      }
+      return rep.code(502).send({ error: "Codespace konnte nicht erstellt werden." });
+    }
+  },
+);
+
+app.post<{ Params: { name: string } }>(
+  root + "cloud/codespaces/:name/start",
+  async (req, rep) => {
+    try {
+      const result = await controlGitHubCodespace(req.params?.name, "start");
+      return rep.code(200).send(result);
+    } catch (e) {
+      if (e instanceof ProjectImportError) {
+        return rep.code(e.statusCode).send({ error: e.message });
+      }
+      return rep.code(502).send({ error: "Codespace konnte nicht gestartet werden." });
+    }
+  },
+);
+
+app.post<{ Params: { name: string } }>(
+  root + "cloud/codespaces/:name/stop",
+  async (req, rep) => {
+    try {
+      const result = await controlGitHubCodespace(req.params?.name, "stop");
+      return rep.code(200).send(result);
+    } catch (e) {
+      if (e instanceof ProjectImportError) {
+        return rep.code(e.statusCode).send({ error: e.message });
+      }
+      return rep.code(502).send({ error: "Codespace konnte nicht gestoppt werden." });
+    }
+  },
+);
 
 app.post(root+"tools/check",async(req,rep)=>{
  if(auth)return rep.code(403).send({error:"Werkzeugprüfung nur im lokalen Einzelbetrieb"});

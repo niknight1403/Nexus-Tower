@@ -190,6 +190,7 @@ function App() {
     [cloudStatus, setCloudStatus] = useState<CloudComputerStatus | null>(null),
     [cloudLoading, setCloudLoading] = useState(false),
     [cloudAnalyzing, setCloudAnalyzing] = useState(false),
+    [codespaceBusy, setCodespaceBusy] = useState<string | null>(null),
     [cloudError, setCloudError] = useState(""),
     [offlineReport, setOfflineReport] = useState<CloudAnalysisReport | null>(null);
 
@@ -307,6 +308,44 @@ function App() {
       setCloudError(e instanceof Error ? e.message : "Read-Only-Analyse fehlgeschlagen");
     } finally {
       setCloudAnalyzing(false);
+    }
+  }
+
+  async function createCodespace() {
+    if (offline || !project?.repo) return;
+    setCodespaceBusy("__create__");
+    setCloudError("");
+    try {
+      const res = await fetch(`${base}cloud/codespaces`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repo: project.repo, branch: project.branch }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || "Codespace konnte nicht erstellt werden.");
+      await refreshCloud(project);
+    } catch (e) {
+      setCloudError(e instanceof Error ? e.message : "Codespace konnte nicht erstellt werden.");
+    } finally {
+      setCodespaceBusy(null);
+    }
+  }
+
+  async function controlCodespace(name: string, action: "start" | "stop") {
+    if (offline) return;
+    setCodespaceBusy(name);
+    setCloudError("");
+    try {
+      const res = await fetch(`${base}cloud/codespaces/${encodeURIComponent(name)}/${action}`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw Error(data.error || `Codespace-${action} fehlgeschlagen.`);
+      await refreshCloud(project);
+    } catch (e) {
+      setCloudError(e instanceof Error ? e.message : `Codespace-${action} fehlgeschlagen.`);
+    } finally {
+      setCodespaceBusy(null);
     }
   }
 
@@ -711,9 +750,12 @@ function App() {
           status={cloudStatus}
           loading={cloudLoading}
           analyzing={cloudAnalyzing}
+          codespaceBusy={codespaceBusy}
           error={cloudError}
           onRefresh={() => void refreshCloud()}
           onAnalyze={() => void runCloudAnalyze()}
+          onCreateCodespace={() => void createCodespace()}
+          onControlCodespace={(name, action) => void controlCodespace(name, action)}
           onOpenImport={() => {
             setImportError("");
             setImportOpen(true);

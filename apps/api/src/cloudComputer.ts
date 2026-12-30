@@ -1,13 +1,230 @@
 import type {
   CloudAnalysisReport,
   CloudCheckItem,
+  CloudCodespaceItem,
   CloudComputerStatus,
   CloudWorkflowRun,
   ImportedProjectSnapshot,
 } from "../../../packages/shared-types/src/mission.ts";
-import { fetchAllowedUrlBytes, fetchGitHubBounded, isValidBranchName, parseGitHubRepo } from "./projectImport.ts";
+import {
+  fetchAllowedUrlBytes,
+  fetchGitHubBounded,
+  githubHeaders,
+  isValidBranchName,
+  parseGitHubRepo,
+  ProjectImportError,
+} from "./projectImport.ts";
 
 const SUPPORTED_SANDBOX_PROVIDERS = ["e2b", "freestyle", "daytona"] as const;
+const CODESPACE_NAME_RE = /^[a-z0-9-]{3,100}$/;
+const FREE_CODESPACE_MACHINE = "basicLinux32gb";
+
+export function validateCodespaceName(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new ProjectImportError("Ungültiger Codespace-Name.", 400);
+  }
+  const trimmed = raw.trim();
+  if (!CODESPACE_NAME_RE.test(trimmed)) {
+    throw new ProjectImportError("Ungültiger Codespace-Name (nur Kleinbuchstaben, Ziffern und Bindestrich).", 400);
+  }
+  return trimmed;
+}
+
+export function mapGitHubCodespaces(raw: unknown): CloudCodespaceItem[] {
+  const container = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object"
+      ? (raw as { codespaces?: unknown }).codespaces
+      : [];
+  const list = Array.isArray(container) ? container : [];
+  const items: CloudCodespaceItem[] = [];
+
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const cs = entry as {
+      name?: unknown;
+      display_name?: unknown;
+      repository?: { full_name?: unknown } | null;
+      state?: unknown;
+      machine?: { display_name?: unknown; name?: unknown } | null;
+      web_url?: unknown;
+      created_at?: unknown;
+    };
+    if (typeof cs.name !== "string" || !CODESPACE_NAME_RE.test(cs.name)) continue;
+    const webUrl =
+      typeof cs.web_url === "string" && cs.web_url.startsWith("https://")
+        ? cs.web_url
+        : null;
+    const machineLabel =
+      typeof cs.machine?.display_name === "string" && cs.machine.display_name.trim()
+        ? cs.machine.display_name.trim()
+        : typeof cs.machine?.name === "string" && cs.machine.name.trim()
+          ? cs.machine.name.trim()
+          : null;
+    items.push({
+      name: cs.name,
+      displayName: typeof cs.display_name === "string" && cs.display_name.trim() ? cs.display_name.trim() : cs.name,
+      repository:
+        typeof cs.repository?.full_name === "string" && cs.repository.full_name.trim()
+          ? cs.repository.full_name.trim()
+          : null,
+      state: typeof cs.state === "string" && cs.state.trim() ? cs.state.trim() : "Unknown",
+      machine: machineLabel,
+      webUrl,
+      createdAt: typeof cs.created_at === "string" ? cs.created_at : null,
+    });
+    if (items.length >= 10) break;
+  }
+  return items;
+}
+
+function requireCodespacesToken(): string {
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (!token) {
+    throw new ProjectImportError(
+      "GITHUB_TOKEN_REQUIRED: Setze GITHUB_TOKEN auf dem Server (Rechte: Codespaces Read & write, Metadata Read), um Codespaces direkt zu starten oder zu stoppen.",
+      412,
+    );
+  }
+  return token;
+}
+
+export async function listGitHubCodespaces(options?: {
+  fetcher?: typeof fetchGitHubBounded;
+}): Promise<{
+  connected: boolean;
+  tokenConfigured: boolean;
+  items: CloudCodespaceItem[];
+  note: string;
+}> {
+  const tokenConfigured = Boolean(process.env.GITHUB_TOKEN?.trim());
+  if (!tokenConfigured) {
+    return {
+      connected: false,
+      tokenConfigured: false,
+      items: [],
+      note: "Direktlink funktioniert sofort im Browser. Für Fernsteuerung (Start/Stop/Neu anlegen) auf Render GITHUB_TOKEN mit minimalen Rechten setzen: Codespaces (Read & write), Metadata (Read), optional Contents & Actions (Read).",
+    };
+  }
+  const fetcher = options?.fetcher ?? fetchGitHubBounded;
+  try {
+    const res = await fetcher("/user/codespaces?per_page=10", {
+      maxBytes: 400_000,
+      timeoutMs: 8_000,
+    });
+    if (!res.ok) {
+      return {
+        connected: false,
+        tokenConfigured: true,
+        items: [],
+        note:
+          res.status === 401 || res.status === 403
+            ? `Codespaces-API lehnte das Token ab (HTTP ${res.status}). Prüfe Berechtigung „Codespaces: Read and write“.`
+            : `Codespaces-API nicht erreichbar (HTTP ${res.status}).`,
+      };
+    }
+    const items = mapGitHubCodespaces(JSON.parse(res.text));
+    return {
+      connected: true,
+      tokenConfigured: true,
+      items,
+      note: items.length
+        ? `${items.length} Codespace(s) direkt aus deinem GitHub-Konto geladen.`
+        : "Verbunden · aktuell keine aktiven Codespaces vorhanden.",
+    };
+  } catch {
+    return {
+      connected: false,
+      tokenConfigured: true,
+      items: [],
+      note: "Codespaces-API war im Zeitlimit nicht erreichbar.",
+    };
+  }
+}
+
+async function postGitHubApi(
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<{ status: number; ok: boolean; text: string }> {
+  if (!path.startsWith("/") || path.includes("://") || path.includes("..")) {
+    throw new ProjectImportError("Interner API-Pfad ungültig.", 400);
+  }
+  const res = await fetch(`https://api.github.com${path}`, {
+    method: "POST",
+    headers: {
+      ...githubHeaders(),
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    redirect: "error",
+    signal: AbortSignal.timeout(12_000),
+  });
+  const text = (await res.text()).slice(0, 200_000);
+  return { status: res.status, ok: res.ok, text };
+}
+
+export async function createGitHubCodespace(
+  repoInput: unknown,
+  branchInput?: unknown,
+  options?: { poster?: typeof postGitHubApi },
+): Promise<CloudCodespaceItem> {
+  requireCodespacesToken();
+  const target = parseGitHubRepo(repoInput, branchInput);
+  const payload: Record<string, unknown> = {
+    machine: FREE_CODESPACE_MACHINE,
+  };
+  if (target.branch) payload.ref = target.branch;
+
+  const poster = options?.poster ?? postGitHubApi;
+  const res = await poster(`/repos/${target.owner}/${target.name}/codespaces`, payload);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new ProjectImportError(
+        "GitHub lehnte das Anlegen des Codespaces ab (Prüfe Token-Recht „Codespaces: Read and write“).",
+        403,
+      );
+    }
+    if (res.status === 404) {
+      throw new ProjectImportError(`Repository ${target.repo} wurde nicht gefunden.`, 404);
+    }
+    throw new ProjectImportError(`Codespace konnte nicht erstellt werden (HTTP ${res.status}).`, 502);
+  }
+  const mapped = mapGitHubCodespaces([JSON.parse(res.text)]);
+  if (!mapped.length) {
+    throw new ProjectImportError("GitHub lieferte keine gültigen Codespace-Daten zurück.", 502);
+  }
+  return mapped[0];
+}
+
+export async function controlGitHubCodespace(
+  nameInput: unknown,
+  action: "start" | "stop",
+  options?: { poster?: typeof postGitHubApi },
+): Promise<{ name: string; action: "start" | "stop"; state: string; webUrl: string | null }> {
+  requireCodespacesToken();
+  const name = validateCodespaceName(nameInput);
+  const poster = options?.poster ?? postGitHubApi;
+  const res = await poster(`/user/codespaces/${encodeURIComponent(name)}/${action}`);
+  if (!res.ok) {
+    if (res.status === 401 || res.status === 403) {
+      throw new ProjectImportError("GitHub lehnte die Codespace-Steuerung ab (Token-Rechte prüfen).", 403);
+    }
+    if (res.status === 404) {
+      throw new ProjectImportError(`Codespace „${name}“ wurde nicht gefunden.`, 404);
+    }
+    throw new ProjectImportError(`Codespace-${action === "start" ? "Start" : "Stop"} fehlgeschlagen (HTTP ${res.status}).`, 502);
+  }
+  let state = action === "start" ? "Starting" : "ShuttingDown";
+  let webUrl: string | null = null;
+  try {
+    const parsed = JSON.parse(res.text) as { state?: unknown; web_url?: unknown };
+    if (typeof parsed.state === "string" && parsed.state.trim()) state = parsed.state.trim();
+    if (typeof parsed.web_url === "string" && parsed.web_url.startsWith("https://")) webUrl = parsed.web_url;
+  } catch {
+    // Keep default optimistic transition state.
+  }
+  return { name, action, state, webUrl };
+}
 
 interface EmbeddedWorkflowRun {
   id?: string | number;
@@ -413,15 +630,19 @@ export async function buildCloudComputerStatus(params: {
   }
 
   const codespacesUrl = buildCodespacesUrl(repo, branch);
+  const csRemote = await listGitHubCodespaces();
   return {
     repo,
     branch,
     checkedAt: new Date().toISOString(),
     codespaces: {
       status: codespacesUrl ? "live" : "needs-repo",
+      connected: csRemote.connected,
+      tokenConfigured: csRemote.tokenConfigured,
       launchUrl: codespacesUrl,
       quotaSummary: "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte",
-      note: "Startet einen vollwertigen Linux-Cloud-Computer mit Terminal & Netzwerk direkt im GitHub-Konto (harter Quota-Stopp).",
+      items: csRemote.items,
+      note: csRemote.note,
     },
     actions,
     analysisWorker: {
