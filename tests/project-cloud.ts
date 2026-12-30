@@ -5,6 +5,11 @@ import {
   parseGitInfoRefs,
   extractTarRegularFiles,
   distributeProjectToTower,
+  validateGitHubOwner,
+  mapGitHubApiRepos,
+  parseOwnerReposFromHtml,
+  listGitHubRepositories,
+  clearRepoListCache,
   ProjectImportError,
 } from "../apps/api/src/projectImport.ts";
 import {
@@ -216,4 +221,142 @@ test("parseWorkflowRunsFromActionsHtml extracts structured embedded runs safely"
   assert.equal(runs[0].conclusion, "success");
   assert.equal(runs[0].sha, "a376a47");
   assert.equal(runs[0].branch, "main");
+});
+
+test("validateGitHubOwner enforces strict GitHub handle syntax and rejects SSRF inputs", () => {
+  assert.equal(validateGitHubOwner(undefined), "niknight1403");
+  assert.equal(validateGitHubOwner(""), "niknight1403");
+  assert.equal(validateGitHubOwner("niknight1403"), "niknight1403");
+  assert.equal(validateGitHubOwner("my-org-1"), "my-org-1");
+  for (const bad of ["../etc", "a/b", "evil.com?x=1", "user@host", "-leading", "a b", "http://127.0.0.1"]) {
+    assert.throws(() => validateGitHubOwner(bad), ProjectImportError, `expected reject: ${bad}`);
+  }
+});
+
+test("mapGitHubApiRepos maps real entries and deduplicates case-insensitively", () => {
+  const repos = mapGitHubApiRepos([
+    {
+      full_name: "niknight1403/Nexus-Tower",
+      name: "Nexus-Tower",
+      description: "Aurora tower",
+      language: "TypeScript",
+      private: false,
+      default_branch: "main",
+      updated_at: "2026-12-30T01:00:00Z",
+      archived: false,
+      fork: false,
+    },
+    {
+      full_name: "niknight1403/nexus-tower",
+      name: "nexus-tower",
+      private: false,
+    },
+    {
+      full_name: "invalid/../../escape",
+      name: "escape",
+    },
+  ]);
+  assert.equal(repos.length, 1);
+  assert.equal(repos[0].fullName, "niknight1403/Nexus-Tower");
+  assert.equal(repos[0].language, "TypeScript");
+  assert.equal(repos[0].visibility, "public");
+});
+
+test("parseOwnerReposFromHtml parses real repo cards, decodes entities, deduplicates and detects next page", () => {
+  const html = `
+    <ul>
+      <li itemprop="owns">
+        <a href="/niknight1403/Nexus-Tower" itemprop="name codeRepository">Nexus-Tower</a>
+        <span class="Label">Public</span>
+        <p itemprop="description">Tower &amp; Agents &quot;OS&quot;</p>
+        <span itemprop="programmingLanguage">TypeScript</span>
+        <relative-time datetime="2026-12-30T02:00:00Z">today</relative-time>
+      </li>
+      <li itemprop="owns">
+        <a href="/niknight1403/Nexus-Tower" itemprop="name codeRepository">Nexus-Tower</a>
+        <span class="Label">Public</span>
+      </li>
+      <li itemprop="owns">
+        <a href="/niknight1403/Nullpunkt" itemprop="name codeRepository">Nullpunkt</a>
+        <span class="Label">Public archive</span>
+        <span itemprop="programmingLanguage">Python</span>
+      </li>
+    </ul>
+    <a class="next_page" rel="next" href="/niknight1403?page=2&amp;tab=repositories">Next</a>
+  `;
+  const parsed = parseOwnerReposFromHtml(html, "niknight1403");
+  assert.equal(parsed.repos.length, 2);
+  assert.equal(parsed.repos[0].fullName, "niknight1403/Nexus-Tower");
+  assert.equal(parsed.repos[0].description, 'Tower & Agents "OS"');
+  assert.equal(parsed.repos[0].language, "TypeScript");
+  assert.equal(parsed.repos[0].updatedAt, "2026-12-30T02:00:00Z");
+  assert.equal(parsed.repos[1].archived, true);
+  assert.equal(parsed.hasNextPage, true);
+});
+
+test("listGitHubRepositories falls back to HTML on HTTP 403/429 and caches for 5 minutes", async () => {
+  clearRepoListCache();
+  const prevToken = process.env.GITHUB_TOKEN;
+  delete process.env.GITHUB_TOKEN;
+  try {
+    let apiCalls = 0;
+    let htmlCalls = 0;
+    const apiFetcher = async () => {
+      apiCalls++;
+      return { status: 403, ok: false, text: "rate limited" };
+    };
+    const htmlFetcher = async (owner: string) => {
+      htmlCalls++;
+      return [
+        {
+          fullName: `${owner}/Nexus-Tower`,
+          name: "Nexus-Tower",
+          description: null,
+          language: "TypeScript",
+          visibility: "public" as const,
+          defaultBranch: null,
+          updatedAt: "2026-12-30T01:00:00Z",
+          archived: false,
+          fork: false,
+        },
+      ];
+    };
+
+    const first = await listGitHubRepositories("niknight1403", {
+      now: 1_000_000,
+      apiFetcher,
+      htmlFetcher,
+    });
+    assert.equal(first.source, "github-html");
+    assert.equal(first.cached, false);
+    assert.equal(first.tokenConfigured, false);
+    assert.equal(first.repos.length, 1);
+    assert.equal(apiCalls, 1);
+    assert.equal(htmlCalls, 1);
+
+    // Within 5-minute TTL -> served from cache without network calls.
+    const second = await listGitHubRepositories("niknight1403", {
+      now: 1_000_000 + 60_000,
+      apiFetcher,
+      htmlFetcher,
+    });
+    assert.equal(second.cached, true);
+    assert.equal(apiCalls, 1);
+    assert.equal(htmlCalls, 1);
+
+    // Explicit refresh bypasses cache.
+    const third = await listGitHubRepositories("niknight1403", {
+      refresh: true,
+      now: 1_000_000 + 65_000,
+      apiFetcher,
+      htmlFetcher,
+    });
+    assert.equal(third.cached, false);
+    assert.equal(apiCalls, 2);
+    assert.equal(htmlCalls, 2);
+  } finally {
+    clearRepoListCache();
+    if (prevToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = prevToken;
+  }
 });

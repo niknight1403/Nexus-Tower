@@ -405,6 +405,9 @@ input::placeholder, textarea::placeholder { color: #7e93b2; }
 }
 .ag-sheet {
   width: min(100%, 480px);
+  max-height: 90dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px 18px calc(22px + env(safe-area-inset-bottom));
   border-radius: 24px;
   border: 1px solid rgba(125, 211, 252, 0.32);
@@ -475,6 +478,112 @@ input::placeholder, textarea::placeholder { color: #7e93b2; }
   background: rgba(76, 20, 42, 0.5);
   color: #fecdd3;
   font-size: 12.5px;
+}
+.ag-repo-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 16px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(7, 14, 28, 0.72);
+  min-width: 0;
+}
+.ag-repo-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+.ag-repo-picker-head em {
+  font-style: normal;
+  color: #7dd3fc;
+}
+.ag-repo-refresh {
+  min-height: 30px;
+  width: 30px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(14, 34, 58, 0.66);
+  color: #bae6fd;
+  font-size: 14px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+.ag-repo-search {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 197, 255, 0.22);
+  background: rgba(4, 10, 22, 0.84);
+  color: #e2e8f0;
+  font-size: 14px;
+}
+.ag-repo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 186px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+.ag-repo-option {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 197, 255, 0.12);
+  background: rgba(13, 24, 46, 0.68);
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 13px;
+  min-width: 0;
+}
+.ag-repo-option.active {
+  border-color: rgba(56, 189, 248, 0.68);
+  background: rgba(14, 52, 82, 0.82);
+  color: #e0f2fe;
+}
+.ag-repo-option-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.ag-repo-option-meta {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+.ag-repo-option.active .ag-repo-option-meta {
+  color: #bae6fd;
+}
+.ag-repo-empty {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 10px 6px;
+  text-align: center;
+}
+.ag-repo-empty-err {
+  color: #fecdd3;
+}
+.ag-repo-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #94a3b8;
 }
 
 /* ==== TAB STACKS: MISSIONEN, CLOUD, STUDIO, MEHR ==== */

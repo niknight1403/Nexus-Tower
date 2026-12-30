@@ -7,6 +7,8 @@ import {
   type ImportedProjectSnapshot,
   type ImportedRepoMetadata,
   type MissionClusterReport,
+  type RepoListResponse,
+  type SelectableRepo,
 } from "../../../packages/shared-types/src/mission.ts";
 
 const MAX_RESPONSE_BYTES = 2_000_000;
@@ -17,6 +19,9 @@ const MAX_SAMPLE_PATHS = 2500;
 const MAX_README_CHARS = 1600;
 const MAX_FOCUS_NOTE = 400;
 const MAX_KEY_FILE_BYTES = 24_000;
+const REPO_LIST_CACHE_TTL_MS = 5 * 60_000;
+const MAX_HTML_REPO_PAGES = 5;
+const DEFAULT_GITHUB_OWNER = "niknight1403";
 
 const ALLOWED_PUBLIC_ORIGINS = new Set([
   "https://api.github.com",
@@ -42,6 +47,296 @@ export class ProjectImportError extends Error {
     super(message);
     this.statusCode = statusCode;
   }
+}
+
+const repoListCache = new Map<string, { expiresAt: number; data: RepoListResponse }>();
+
+export function clearRepoListCache(): void {
+  repoListCache.clear();
+}
+
+export function defaultGitHubOwner(): string {
+  const configured = process.env.NEXUS_GITHUB_OWNER?.trim();
+  if (configured && OWNER_RE.test(configured)) {
+    return configured;
+  }
+  return DEFAULT_GITHUB_OWNER;
+}
+
+export function validateGitHubOwner(raw?: unknown): string {
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) {
+    return defaultGitHubOwner();
+  }
+  if (typeof raw !== "string") {
+    throw new ProjectImportError("Ungültiger GitHub-Owner.");
+  }
+  const trimmed = raw.trim();
+  if (!OWNER_RE.test(trimmed)) {
+    throw new ProjectImportError("Ungültiger GitHub-Owner (nur Buchstaben, Ziffern und Bindestrich erlaubt).");
+  }
+  return trimmed;
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, num) => {
+      const code = Number.parseInt(num, 10);
+      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code < 0x110000 ? String.fromCodePoint(code) : "";
+    });
+}
+
+export function mapGitHubApiRepos(raw: unknown, fallbackOwner?: string): SelectableRepo[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const repos: SelectableRepo[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as {
+      full_name?: unknown;
+      name?: unknown;
+      description?: unknown;
+      language?: unknown;
+      private?: unknown;
+      default_branch?: unknown;
+      updated_at?: unknown;
+      archived?: unknown;
+      fork?: unknown;
+    };
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    const rawFull = typeof r.full_name === "string" ? r.full_name.trim() : (fallbackOwner && name ? `${fallbackOwner}/${name}` : "");
+    const parts = rawFull.split("/");
+    if (parts.length !== 2 || !OWNER_RE.test(parts[0]) || !REPO_RE.test(parts[1])) continue;
+    const key = rawFull.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    repos.push({
+      fullName: rawFull,
+      name: name || parts[1],
+      description: typeof r.description === "string" && r.description.trim() ? r.description.trim().slice(0, 220) : null,
+      language: typeof r.language === "string" && r.language.trim() ? r.language.trim() : null,
+      visibility: r.private === true ? "private" : "public",
+      defaultBranch: typeof r.default_branch === "string" && r.default_branch.trim() ? r.default_branch.trim() : null,
+      updatedAt: typeof r.updated_at === "string" && r.updated_at.trim() ? r.updated_at.trim() : null,
+      archived: r.archived === true,
+      fork: r.fork === true,
+    });
+  }
+  return repos;
+}
+
+/**
+ * Parses public GitHub repository list HTML (`https://github.com/<owner>?tab=repositories`)
+ * as a token-free fallback when shared cloud IPs hit unauthenticated api.github.com limits.
+ */
+export function parseOwnerReposFromHtml(
+  html: string,
+  owner: string,
+): { repos: SelectableRepo[]; hasNextPage: boolean } {
+  if (!OWNER_RE.test(owner)) {
+    throw new ProjectImportError("Ungültiger GitHub-Owner.");
+  }
+  const seen = new Set<string>();
+  const repos: SelectableRepo[] = [];
+
+  for (const match of html.matchAll(/<li[^>]*itemprop="owns"[\s\S]*?<\/li>/gi)) {
+    const block = match[0];
+    const nameMatch = block.match(/itemprop="name codeRepository"[^>]*>\s*([^<]+?)\s*<\/a>/i);
+    if (!nameMatch) continue;
+    const name = decodeHtmlEntities(nameMatch[1].trim());
+    if (!REPO_RE.test(name) || name === "." || name === "..") continue;
+    const fullName = `${owner}/${name}`;
+    const key = fullName.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const langMatch = block.match(/itemprop="programmingLanguage"[^>]*>\s*([^<]+?)\s*<\/span>/i);
+    const descMatch = block.match(/itemprop="description"[^>]*>([\s\S]*?)<\/p>/i);
+    const timeMatch = block.match(/<relative-time[^>]*datetime="([^"]+)"/i);
+    const labelMatch = block.match(/class="[^"]*Label[^"]*"[^>]*>\s*([^<]+?)\s*<\/span>/i);
+
+    const rawLabel = labelMatch ? decodeHtmlEntities(labelMatch[1].trim()).toLowerCase() : "";
+    const description = descMatch
+      ? decodeHtmlEntities(descMatch[1].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 220) || null
+      : null;
+
+    repos.push({
+      fullName,
+      name,
+      description,
+      language: langMatch ? decodeHtmlEntities(langMatch[1].trim()) || null : null,
+      visibility: rawLabel.includes("private") ? "private" : "public",
+      defaultBranch: null,
+      updatedAt: timeMatch ? timeMatch[1].trim() : null,
+      archived: rawLabel.includes("archive"),
+      fork: rawLabel.includes("fork") || /Forked from/i.test(block),
+    });
+  }
+
+  const hasNextPage = /class="[^"]*next_page[^"]*"[^>]*href="[^"]*tab=repositories[^"]*"|href="[^"]*page=\d+[^"]*"[^>]*rel="next"/i.test(
+    html,
+  );
+  return { repos, hasNextPage };
+}
+
+async function fetchOwnerReposViaHtmlFallback(owner: string): Promise<SelectableRepo[]> {
+  const seen = new Set<string>();
+  const all: SelectableRepo[] = [];
+
+  for (let page = 1; page <= MAX_HTML_REPO_PAGES; page++) {
+    const url =
+      page === 1
+        ? `https://github.com/${owner}?tab=repositories`
+        : `https://github.com/${owner}?page=${page}&tab=repositories`;
+    const res = await fetchAllowedUrlBytes(url, {
+      headers: {
+        Accept: "text/html",
+        "User-Agent": "NexusTower-OS/0.6.2",
+      },
+      maxBytes: MAX_RESPONSE_BYTES,
+      timeoutMs: FETCH_TIMEOUT_MS,
+    });
+    if (res.status === 404) {
+      throw new ProjectImportError(`GitHub-Konto „${owner}“ wurde nicht gefunden.`, 404);
+    }
+    if (!res.ok) {
+      if (page === 1) {
+        throw new ProjectImportError(
+          `GitHub-Repository-Liste nicht erreichbar (HTTP ${res.status}).`,
+          502,
+        );
+      }
+      break;
+    }
+    const html = new TextDecoder("utf-8", { fatal: false }).decode(res.bytes);
+    const parsed = parseOwnerReposFromHtml(html, owner);
+    let added = 0;
+    for (const repo of parsed.repos) {
+      const key = repo.fullName.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      all.push(repo);
+      added++;
+    }
+    if (!parsed.hasNextPage || parsed.repos.length === 0 || added === 0) break;
+  }
+
+  return all;
+}
+
+/**
+ * Lists real GitHub repositories for the configured owner (default: `niknight1403`).
+ * Uses `/user/repos` when `GITHUB_TOKEN` is configured (includes private repos for the token owner),
+ * otherwise `/users/:owner/repos` with a token-free HTML fallback for shared-IP rate limits.
+ */
+export async function listGitHubRepositories(
+  ownerInput?: unknown,
+  options?: {
+    refresh?: boolean;
+    now?: number;
+    apiFetcher?: typeof fetchGitHubBounded;
+    htmlFetcher?: (owner: string) => Promise<SelectableRepo[]>;
+  },
+): Promise<RepoListResponse> {
+  const owner = validateGitHubOwner(ownerInput);
+  const hasToken = Boolean(process.env.GITHUB_TOKEN?.trim());
+  const now = options?.now ?? Date.now();
+  const cacheKey = `${owner.toLowerCase()}|${hasToken ? "tok" : "pub"}`;
+
+  if (!options?.refresh) {
+    const cached = repoListCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return { ...cached.data, cached: true };
+    }
+  }
+
+  const apiFetcher = options?.apiFetcher ?? fetchGitHubBounded;
+  const htmlFetcher = options?.htmlFetcher ?? fetchOwnerReposViaHtmlFallback;
+
+  const isDefaultOwner = owner.toLowerCase() === defaultGitHubOwner().toLowerCase();
+  let apiPath =
+    hasToken && isDefaultOwner
+      ? "/user/repos?per_page=100&sort=updated&affiliation=owner"
+      : `/users/${owner}/repos?per_page=100&sort=updated`;
+
+  let repos: SelectableRepo[];
+  let source: RepoListResponse["source"] = "github-api";
+  let note: string | undefined;
+
+  const firstRes = await apiFetcher(apiPath);
+  if (firstRes.status === 404) {
+    throw new ProjectImportError(`GitHub-Konto „${owner}“ wurde nicht gefunden.`, 404);
+  }
+  if (firstRes.status === 403 || firstRes.status === 429) {
+    repos = await htmlFetcher(owner);
+    source = "github-html";
+    note = "Öffentliche Repositories über github.com geladen (API-Ratenlimit umgangen).";
+  } else if (!firstRes.ok) {
+    // Try fallback once for transient upstream errors on public accounts.
+    if (!hasToken) {
+      repos = await htmlFetcher(owner);
+      source = "github-html";
+      note = "Öffentliche Repositories über github.com geladen.";
+    } else {
+      throw new ProjectImportError(`GitHub-API-Fehler (${firstRes.status}) beim Laden der Repositories.`, 502);
+    }
+  } else {
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(firstRes.text);
+    } catch {
+      throw new ProjectImportError("GitHub-Repository-Antwort war nicht lesbar.", 502);
+    }
+    repos = mapGitHubApiRepos(parsedJson, owner);
+
+    // If first page returned 100 entries, try page 2 best-effort.
+    if (Array.isArray(parsedJson) && parsedJson.length === 100) {
+      try {
+        const page2Path = `${apiPath}&page=2`;
+        const page2Res = await apiFetcher(page2Path);
+        if (page2Res.ok) {
+          const more = mapGitHubApiRepos(JSON.parse(page2Res.text), owner);
+          const seen = new Set(repos.map((r) => r.fullName.toLowerCase()));
+          for (const item of more) {
+            if (!seen.has(item.fullName.toLowerCase())) {
+              seen.add(item.fullName.toLowerCase());
+              repos.push(item);
+            }
+          }
+        }
+      } catch {
+        // Non-fatal: keep first 100 real repos.
+      }
+    }
+
+    if (hasToken && isDefaultOwner) {
+      repos = repos.sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+    }
+  }
+
+  const response: RepoListResponse = {
+    owner,
+    repos,
+    source,
+    tokenConfigured: hasToken,
+    cached: false,
+    fetchedAt: new Date(now).toISOString(),
+    note,
+  };
+  repoListCache.set(cacheKey, {
+    expiresAt: now + REPO_LIST_CACHE_TTL_MS,
+    data: response,
+  });
+  return response;
 }
 
 export function isValidBranchName(raw: string): boolean {

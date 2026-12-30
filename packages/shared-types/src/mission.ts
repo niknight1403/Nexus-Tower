@@ -196,3 +196,25 @@ export interface CloudComputerStatus {
     note: string;
   };
 }
+
+export interface SelectableRepo {
+  fullName: string;
+  name: string;
+  description: string | null;
+  language: string | null;
+  visibility: "public" | "private";
+  defaultBranch: string | null;
+  updatedAt: string | null;
+  archived: boolean;
+  fork: boolean;
+}
+
+export interface RepoListResponse {
+  owner: string;
+  repos: SelectableRepo[];
+  source: "github-api" | "github-html" | "offline-browser";
+  tokenConfigured: boolean;
+  cached: boolean;
+  fetchedAt: string;
+  note?: string;
+}

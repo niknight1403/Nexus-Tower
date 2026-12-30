@@ -15,11 +15,13 @@ import { CloudTab } from "./CloudTab.tsx";
 import {
   importGitHubProjectOffline,
   loadOfflineCloudStatus,
+  listGitHubRepositoriesOffline,
 } from "./offlineImport.ts";
 import type {
   CloudAnalysisReport,
   CloudComputerStatus,
   ImportedProjectSnapshot,
+  RepoListResponse,
 } from "../../../packages/shared-types/src/mission.ts";
 import {
   loadRevenue,
@@ -179,6 +181,9 @@ function App() {
     [importOpen, setImportOpen] = useState(false),
     [importBusy, setImportBusy] = useState(false),
     [importError, setImportError] = useState(""),
+    [repoList, setRepoList] = useState<RepoListResponse | null>(null),
+    [repoListLoading, setRepoListLoading] = useState(false),
+    [repoListError, setRepoListError] = useState(""),
     [project, setProject] = useState<ImportedProjectSnapshot | null>(() =>
       offline ? loadSavedOfflineProject() : null,
     ),
@@ -347,6 +352,34 @@ function App() {
       setImportBusy(false);
     }
   }
+
+  async function loadRepos(refresh = false) {
+    setRepoListLoading(true);
+    setRepoListError("");
+    try {
+      if (offline) {
+        const data = await listGitHubRepositoriesOffline();
+        setRepoList(data);
+      } else {
+        const url = `${base}project/repos${refresh ? "?refresh=1" : ""}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!res.ok) throw Error(data.error || "Repositories konnten nicht geladen werden.");
+        setRepoList(data as RepoListResponse);
+      }
+    } catch (e) {
+      setRepoListError(e instanceof Error ? e.message : "Repositories konnten nicht geladen werden.");
+    } finally {
+      setRepoListLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!importOpen) return;
+    if (!repoList && !repoListLoading) {
+      void loadRepos(false);
+    }
+  }, [importOpen]);
 
   const f = floors[id],
     events = r?.events ?? [],
@@ -1249,6 +1282,10 @@ function App() {
         defaultRepo={project?.repo ?? repo.replace("https://github.com/", "")}
         busy={importBusy}
         error={importError}
+        repoList={repoList}
+        repoListLoading={repoListLoading}
+        repoListError={repoListError}
+        onRefreshRepos={() => void loadRepos(true)}
         onClose={() => setImportOpen(false)}
         onSubmit={(payload) => void submitImport(payload)}
       />

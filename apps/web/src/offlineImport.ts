@@ -9,6 +9,8 @@ import {
   type ImportedProjectSnapshot,
   type ImportedRepoMetadata,
   type MissionClusterReport,
+  type RepoListResponse,
+  type SelectableRepo,
 } from "../../../packages/shared-types/src/mission.ts";
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
@@ -83,6 +85,59 @@ export function parseClientRepo(input: string, branchOverride?: string): {
     throw new Error("Ungültiger Branch-Name.");
   }
   return { owner, name, repo: `${owner}/${name}`, branch };
+}
+
+export async function listGitHubRepositoriesOffline(ownerInput = "niknight1403"): Promise<RepoListResponse> {
+  const owner = ownerInput.trim() || "niknight1403";
+  if (!OWNER_RE.test(owner)) {
+    throw new Error("Ungültiger GitHub-Owner.");
+  }
+  const res = await fetch(
+    `https://api.github.com/users/${encodeURIComponent(owner)}/repos?per_page=100&sort=updated`,
+    {
+      headers: { Accept: "application/vnd.github+json" },
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  if (!res.ok) {
+    if (res.status === 404) throw new Error(`GitHub-Konto „${owner}“ nicht gefunden.`);
+    if (res.status === 403 || res.status === 429) {
+      throw new Error("GitHub-API-Ratenlimit erreicht. Du kannst das Repo unten direkt eingeben.");
+    }
+    throw new Error(`Repository-Liste nicht erreichbar (HTTP ${res.status}).`);
+  }
+  const raw = (await res.json()) as Array<{
+    full_name?: string;
+    name?: string;
+    description?: string | null;
+    language?: string | null;
+    private?: boolean;
+    default_branch?: string | null;
+    updated_at?: string | null;
+    archived?: boolean;
+    fork?: boolean;
+  }>;
+  const repos: SelectableRepo[] = (Array.isArray(raw) ? raw : [])
+    .filter((r) => typeof r.full_name === "string" && typeof r.name === "string")
+    .map((r) => ({
+      fullName: r.full_name as string,
+      name: r.name as string,
+      description: r.description ?? null,
+      language: r.language ?? null,
+      visibility: r.private ? "private" : "public",
+      defaultBranch: r.default_branch ?? null,
+      updatedAt: r.updated_at ?? null,
+      archived: r.archived === true,
+      fork: r.fork === true,
+    }));
+  return {
+    owner,
+    repos,
+    source: "offline-browser",
+    tokenConfigured: false,
+    cached: false,
+    fetchedAt: new Date().toISOString(),
+  };
 }
 
 export async function importGitHubProjectOffline(

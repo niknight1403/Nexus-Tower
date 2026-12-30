@@ -17,6 +17,7 @@ import { registerSprintFloors } from "./sprintFloors.ts";
 import { impressumPage, privacyPage } from "./legalPages.ts";
 import {
   importGitHubProject,
+  listGitHubRepositories,
   ProjectImportError,
   parseGitHubRepo,
 } from "./projectImport.ts";
@@ -375,6 +376,22 @@ async function storeProjectFor(
 app.get(root + "project", async (req) => ({
   project: currentProjectFor(req),
 }));
+
+app.get<{ Querystring: { owner?: string; refresh?: string } }>(
+  root + "project/repos",
+  async (req, rep) => {
+    try {
+      const refresh = req.query?.refresh === "1" || req.query?.refresh === "true";
+      const result = await listGitHubRepositories(req.query?.owner, { refresh });
+      return rep.code(200).send(result);
+    } catch (e) {
+      if (e instanceof ProjectImportError) {
+        return rep.code(e.statusCode).send({ error: e.message });
+      }
+      return rep.code(502).send({ error: "Repositories konnten nicht geladen werden." });
+    }
+  },
+);
 
 app.post<{ Body: { repo?: unknown; branch?: unknown; focusNote?: unknown } }>(
   root + "project/import",

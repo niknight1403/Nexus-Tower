@@ -1,10 +1,15 @@
 import React, { useState, useEffect } from "react";
+import type { RepoListResponse, SelectableRepo } from "../../../packages/shared-types/src/mission.ts";
 
 export function ImportSheet({
   open,
   defaultRepo,
   busy,
   error,
+  repoList,
+  repoListLoading,
+  repoListError,
+  onRefreshRepos,
   onClose,
   onSubmit,
 }: {
@@ -12,20 +17,45 @@ export function ImportSheet({
   defaultRepo: string;
   busy: boolean;
   error: string;
+  repoList: RepoListResponse | null;
+  repoListLoading: boolean;
+  repoListError: string;
+  onRefreshRepos: () => void;
   onClose: () => void;
   onSubmit: (payload: { repo: string; branch: string; focusNote: string }) => void;
 }) {
   const [repo, setRepo] = useState(defaultRepo || "niknight1403/Nexus-Tower");
   const [branch, setBranch] = useState("");
   const [focusNote, setFocusNote] = useState("");
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     if (open) {
       setRepo(defaultRepo || "niknight1403/Nexus-Tower");
+      setQuery("");
     }
   }, [open, defaultRepo]);
 
   if (!open) return null;
+
+  const allRepos = repoList?.repos ?? [];
+  const needle = query.trim().toLowerCase();
+  const filteredRepos = needle
+    ? allRepos.filter(
+        (item) =>
+          item.name.toLowerCase().includes(needle) ||
+          item.fullName.toLowerCase().includes(needle) ||
+          (item.language ?? "").toLowerCase().includes(needle) ||
+          (item.description ?? "").toLowerCase().includes(needle),
+      )
+    : allRepos;
+
+  const normalizedRepo = repo.trim().replace(/^https:\/\/github\.com\//i, "").replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase();
+
+  function selectRepo(item: SelectableRepo) {
+    setRepo(item.fullName);
+    setBranch("");
+  }
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -72,29 +102,89 @@ export function ImportSheet({
           Lädt Metadaten, Dateibaum und README real von GitHub und verteilt sie auf alle 4 Missions-Bereiche (F46 bleibt gesperrt).
         </p>
 
-        <div className="ag-suggest-row">
-          <button
-            type="button"
-            className="ag-suggest-chip"
-            onClick={() => setRepo("niknight1403/Nexus-Tower")}
-          >
-            + niknight1403/Nexus-Tower
-          </button>
-          {defaultRepo &&
-            defaultRepo.replace("https://github.com/", "").toLowerCase() !== "niknight1403/nexus-tower" && (
+        <form className="ag-sheet-form" onSubmit={handleSubmit}>
+          <section className="ag-repo-picker" aria-label="Eigene GitHub-Repositories auswählen">
+            <div className="ag-repo-picker-head">
+              <span>
+                Deine Repositories{" "}
+                {repoList ? (
+                  <em>
+                    ({repoList.owner} · {allRepos.length})
+                  </em>
+                ) : null}
+              </span>
               <button
                 type="button"
-                className="ag-suggest-chip"
-                onClick={() => setRepo(defaultRepo.replace("https://github.com/", ""))}
+                className="ag-repo-refresh"
+                aria-label="Repositories aktualisieren"
+                disabled={repoListLoading || busy}
+                onClick={onRefreshRepos}
               >
-                + {defaultRepo.replace("https://github.com/", "")}
+                {repoListLoading ? "…" : "↻"}
               </button>
-            )}
-        </div>
+            </div>
 
-        <form className="ag-sheet-form" onSubmit={handleSubmit}>
+            {allRepos.length > 6 && (
+              <input
+                type="search"
+                className="ag-repo-search"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Repository filtern …"
+                aria-label="Repositories filtern"
+              />
+            )}
+
+            {repoListLoading && allRepos.length === 0 ? (
+              <div className="ag-repo-empty">Repositories werden von GitHub geladen …</div>
+            ) : repoListError && allRepos.length === 0 ? (
+              <div className="ag-repo-empty ag-repo-empty-err">{repoListError}</div>
+            ) : filteredRepos.length === 0 ? (
+              <div className="ag-repo-empty">
+                {needle
+                  ? `Kein Treffer für „${query.trim()}“.`
+                  : "Keine Repositories gefunden."}
+              </div>
+            ) : (
+              <div className="ag-repo-list" role="listbox" aria-label="Verfügbare Repositories">
+                {filteredRepos.map((item) => {
+                  const active = normalizedRepo === item.fullName.toLowerCase();
+                  return (
+                    <button
+                      key={item.fullName}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`ag-repo-option${active ? " active" : ""}`}
+                      onClick={() => selectRepo(item)}
+                    >
+                      <span className="ag-repo-option-name">
+                        {active ? "✓ " : ""}
+                        {item.name}
+                      </span>
+                      <span className="ag-repo-option-meta">
+                        {item.language ? item.language : "—"}
+                        {item.visibility === "private" ? " · Privat" : ""}
+                        {item.archived ? " · Archiv" : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <p className="ag-repo-note">
+              {repoList?.tokenConfigured
+                ? "Öffentliche & private Repositories geladen (GITHUB_TOKEN aktiv)."
+                : "Nur öffentliche Repositories gelistet · private optional über GITHUB_TOKEN."}
+            </p>
+          </section>
+
           <label>
-            <span>GitHub-URL oder owner/repo</span>
+            <span>Oder manuell: GitHub-URL oder owner/repo</span>
             <input
               type="text"
               autoComplete="off"
