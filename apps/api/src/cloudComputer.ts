@@ -5,9 +5,120 @@ import type {
   CloudWorkflowRun,
   ImportedProjectSnapshot,
 } from "../../../packages/shared-types/src/mission.ts";
-import { fetchGitHubBounded, isValidBranchName, parseGitHubRepo } from "./projectImport.ts";
+import { fetchAllowedUrlBytes, fetchGitHubBounded, isValidBranchName, parseGitHubRepo } from "./projectImport.ts";
 
 const SUPPORTED_SANDBOX_PROVIDERS = ["e2b", "freestyle", "daytona"] as const;
+
+interface EmbeddedWorkflowRun {
+  id?: string | number;
+  name?: string;
+  workflowName?: string;
+  runUrl?: string;
+  state?: { status?: string; conclusion?: string | null };
+  createdAt?: { timestamp?: string };
+  branch?: { title?: string; name?: string };
+  description?: { linkText?: string; action?: string };
+}
+
+/**
+ * Parses structured SSR JSON embedded on public github.com/<owner>/<repo>/actions pages
+ * when api.github.com hits shared-IP rate limits (403/429).
+ */
+export function parseWorkflowRunsFromActionsHtml(
+  html: string,
+  owner: string,
+  name: string,
+  branchFilter?: string,
+): CloudWorkflowRun[] {
+  const match = html.match(/<script[^>]*data-target="react-app\.embeddedData"[^>]*>([\s\S]*?)<\/script>/);
+  if (!match) return [];
+  let parsed: { payload?: { allWorkflowRunsRoute?: { workflowRuns?: EmbeddedWorkflowRun[] } } };
+  try {
+    parsed = JSON.parse(match[1]);
+  } catch {
+    return [];
+  }
+  const list = parsed?.payload?.allWorkflowRunsRoute?.workflowRuns;
+  if (!Array.isArray(list)) return [];
+
+  const normStatus = (raw?: string): string => {
+    if (!raw) return "unknown";
+    const s = raw.replace(/^WORKFLOW_RUN_STATUS_/, "").toLowerCase();
+    if (s === "in_progress") return "in_progress";
+    if (s === "queued" || s === "waiting" || s === "pending") return "queued";
+    if (s === "completed") return "completed";
+    return s;
+  };
+  const normConclusion = (raw?: string | null): string | null => {
+    if (!raw) return null;
+    return raw.replace(/^WORKFLOW_RUN_CONCLUSION_/, "").toLowerCase();
+  };
+
+  const runs: CloudWorkflowRun[] = [];
+  for (const r of list) {
+    const branchTitle = (r.branch?.title ?? r.branch?.name ?? "").replace(/^refs\/heads\//, "");
+    if (branchFilter && branchTitle && branchTitle !== branchFilter) continue;
+    const idNum = Number(r.id);
+    if (!Number.isFinite(idNum) || idNum <= 0) continue;
+    const urlCandidate = typeof r.runUrl === "string" && r.runUrl.startsWith("https://github.com/")
+      ? r.runUrl
+      : `https://github.com/${owner}/${name}/actions/runs/${idNum}`;
+    runs.push({
+      id: idNum,
+      name: r.workflowName ?? r.name ?? "Workflow",
+      status: normStatus(r.state?.status),
+      conclusion: normConclusion(r.state?.conclusion),
+      branch: branchTitle,
+      sha: (r.description?.linkText ?? "").slice(0, 8),
+      htmlUrl: urlCandidate,
+      event: r.description?.action ?? "push",
+      createdAt: r.createdAt?.timestamp ?? "",
+    });
+    if (runs.length >= 8) break;
+  }
+  return runs;
+}
+
+async function fetchWorkflowRunsFromPublicPage(
+  owner: string,
+  name: string,
+  branch?: string,
+): Promise<{ status: "live" | "empty" | "unavailable"; runs: CloudWorkflowRun[]; note: string }> {
+  try {
+    const res = await fetchAllowedUrlBytes(`https://github.com/${owner}/${name}/actions`, {
+      headers: { Accept: "text/html", "User-Agent": "NexusTower-OS/0.6.2" },
+      maxBytes: 1_200_000,
+      timeoutMs: 9_000,
+    });
+    if (!res.ok) {
+      return {
+        status: "unavailable",
+        runs: [],
+        note: `GitHub-API-Ratenlimit erreicht und Actions-Seite lieferte HTTP ${res.status}. Optionales GITHUB_TOKEN erhöht das Kontingent.`,
+      };
+    }
+    const html = new TextDecoder("utf-8", { fatal: false }).decode(res.bytes);
+    const runs = parseWorkflowRunsFromActionsHtml(html, owner, name, branch);
+    if (!runs.length) {
+      return {
+        status: "empty",
+        runs: [],
+        note: "Keine öffentlichen Workflow-Läufe auf der GitHub-Actions-Seite gefunden.",
+      };
+    }
+    return {
+      status: "live",
+      runs,
+      note: "Echte letzte Läufe direkt von github.com/actions geladen (api.github.com im Shared-IP-Limit).",
+    };
+  } catch {
+    return {
+      status: "unavailable",
+      runs: [],
+      note: "GitHub-API-Ratenlimit erreicht und Fallback-Seite nicht im Zeitlimit erreichbar.",
+    };
+  }
+}
 
 export function buildCodespacesUrl(repo: string | null, branch?: string | null): string | null {
   if (!repo) return null;
@@ -67,11 +178,7 @@ export async function fetchGitHubWorkflowRuns(
       { maxBytes: 500_000, timeoutMs: 8_000 },
     );
     if (res.status === 403 || res.status === 429) {
-      return {
-        status: "unavailable",
-        runs: [],
-        note: "GitHub-API-Ratenlimit erreicht. Optionales GITHUB_TOKEN erhöht das Kontingent.",
-      };
+      return fetchWorkflowRunsFromPublicPage(target.owner, target.name, target.branch);
     }
     if (!res.ok) {
       return {
@@ -181,12 +288,47 @@ export async function runReadOnlyCloudAnalysis(
         detail: `${json.open_issues_count ?? 0} offene Issues · letzter Push: ${(json.pushed_at ?? "").slice(0, 10) || "unbekannt"}`,
       });
     } else {
+      if (res.status === 403 || res.status === 429) {
+        try {
+          const fallbackRes = await fetchAllowedUrlBytes(
+            `https://github.com/${target.owner}/${target.name}.git/info/refs?service=git-upload-pack`,
+            {
+              headers: { "User-Agent": "git/2.43.0 NexusTower-OS/0.6.2" },
+              maxBytes: 256_000,
+              timeoutMs: 6_000,
+            },
+          );
+          if (fallbackRes.ok) {
+            checks.push({
+              id: "github-network",
+              label: "GitHub-Netzwerkzugriff",
+              status: "ok",
+              detail: `api.github.com im Shared-IP-Limit (HTTP ${res.status}), aber github.com erreichbar (HTTP 200) · Branch: ${snapshot?.branch ?? "main"}`,
+            });
+          } else {
+            checks.push({
+              id: "github-network",
+              label: "GitHub-Netzwerkzugriff",
+              status: "warn",
+              detail: `HTTP ${res.status} von api.github.com (Fallback HTTP ${fallbackRes.status}).`,
+            });
+          }
+        } catch {
+          checks.push({
+            id: "github-network",
+            label: "GitHub-Netzwerkzugriff",
+            status: "warn",
+            detail: `HTTP ${res.status} von api.github.com erhalten.`,
+          });
+        }
+      } else {
       checks.push({
         id: "github-network",
         label: "GitHub-Netzwerkzugriff",
         status: "warn",
         detail: `HTTP ${res.status} von api.github.com erhalten.`,
       });
+      }
     }
   } catch {
     checks.push({

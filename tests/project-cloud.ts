@@ -2,12 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   parseGitHubRepo,
+  parseGitInfoRefs,
+  extractTarRegularFiles,
   distributeProjectToTower,
   ProjectImportError,
 } from "../apps/api/src/projectImport.ts";
 import {
   buildCodespacesUrl,
   getSandboxAdapterStatus,
+  parseWorkflowRunsFromActionsHtml,
 } from "../apps/api/src/cloudComputer.ts";
 import { MISSION_CLUSTERS } from "../packages/shared-types/src/mission.ts";
 import { floors } from "../packages/floor-engine/src/engine.ts";
@@ -143,4 +146,74 @@ test("buildCodespacesUrl and getSandboxAdapterStatus report honest free/optional
   });
   assert.equal(configured.status, "configured");
   assert.equal(configured.provider, "e2b");
+});
+
+function makeTarEntry(name: string, content: string, typeFlag = "0"): Uint8Array {
+  const data = new TextEncoder().encode(content);
+  const header = new Uint8Array(512);
+  header.set(new TextEncoder().encode(name.slice(0, 100)), 0);
+  header.set(new TextEncoder().encode(data.byteLength.toString(8).padStart(11, "0")), 124);
+  header[156] = typeFlag.charCodeAt(0);
+  const padded = Math.ceil(data.byteLength / 512) * 512;
+  const out = new Uint8Array(512 + padded);
+  out.set(header, 0);
+  out.set(data, 512);
+  return out;
+}
+
+test("parseGitInfoRefs extracts default branch and commit SHAs", () => {
+  const shaMain = "90f7b96dc589e08dc3c6a6145c1f5ca65ac7d3ac";
+  const shaQa = "4d9e3f97e3ff4f6b01088474c000b31b2d0f8ee6";
+  const sample = `001e# service=git-upload-pack\n0000${shaMain} HEAD\0symref=HEAD:refs/heads/main agent=git\n003d${shaMain} refs/heads/main\n004c${shaQa} refs/heads/qa/nexus-050-device\n`;
+  const parsed = parseGitInfoRefs(sample);
+  assert.equal(parsed.defaultBranch, "main");
+  assert.equal(parsed.headSha, shaMain);
+  assert.equal(parsed.branches.main, shaMain);
+  assert.equal(parsed.branches["qa/nexus-050-device"], shaQa);
+});
+
+test("extractTarRegularFiles strips top folder, captures requested manifests, and skips symlinks/traversal", () => {
+  const e1 = makeTarEntry("Repo-main/README.md", "# Hello");
+  const e2 = makeTarEntry("Repo-main/package.json", '{"name":"demo","version":"1.0.0"}');
+  const e3 = makeTarEntry("Repo-main/evil-link", "/etc/passwd", "2");
+  const e4 = makeTarEntry("Repo-main/../escape.txt", "nope", "0");
+  const eof = new Uint8Array(1024);
+  const total = new Uint8Array(e1.length + e2.length + e3.length + e4.length + eof.length);
+  let off = 0;
+  for (const part of [e1, e2, e3, e4, eof]) {
+    total.set(part, off);
+    off += part.length;
+  }
+  const res = extractTarRegularFiles(total, (p) => p === "README.md" || p === "package.json");
+  assert.deepEqual(res.paths, ["README.md", "package.json"]);
+  assert.equal(res.contents.get("README.md"), "# Hello");
+  assert.equal(res.contents.get("package.json"), '{"name":"demo","version":"1.0.0"}');
+});
+
+test("parseWorkflowRunsFromActionsHtml extracts structured embedded runs safely", () => {
+  const payload = {
+    payload: {
+      allWorkflowRunsRoute: {
+        workflowRuns: [
+          {
+            id: "52658136620",
+            workflowName: "NexusTower CI",
+            runUrl: "https://github.com/niknight1403/Nexus-Tower/actions/runs/52658136620",
+            state: { status: "WORKFLOW_RUN_STATUS_COMPLETED", conclusion: "WORKFLOW_RUN_CONCLUSION_SUCCESS" },
+            createdAt: { timestamp: "2026-12-30T01:52:43Z" },
+            branch: { title: "main" },
+            description: { linkText: "a376a47", action: "pushed" },
+          },
+        ],
+      },
+    },
+  };
+  const html = `<html><script type="application/json" data-target="react-app.embeddedData">${JSON.stringify(payload)}</script></html>`;
+  const runs = parseWorkflowRunsFromActionsHtml(html, "niknight1403", "Nexus-Tower", "main");
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].id, 52658136620);
+  assert.equal(runs[0].status, "completed");
+  assert.equal(runs[0].conclusion, "success");
+  assert.equal(runs[0].sha, "a376a47");
+  assert.equal(runs[0].branch, "main");
 });

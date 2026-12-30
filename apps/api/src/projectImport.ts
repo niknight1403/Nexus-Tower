@@ -1,3 +1,4 @@
+import { gunzipSync } from "node:zlib";
 import { floors } from "../../../packages/floor-engine/src/engine.ts";
 import { signals } from "../../../packages/floor-engine/src/audit.ts";
 import {
@@ -9,11 +10,20 @@ import {
 } from "../../../packages/shared-types/src/mission.ts";
 
 const MAX_RESPONSE_BYTES = 2_000_000;
+const MAX_ARCHIVE_COMPRESSED_BYTES = 12_000_000;
+const MAX_ARCHIVE_UNCOMPRESSED_BYTES = 40_000_000;
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_SAMPLE_PATHS = 2500;
 const MAX_README_CHARS = 1600;
 const MAX_FOCUS_NOTE = 400;
 const MAX_KEY_FILE_BYTES = 24_000;
+
+const ALLOWED_PUBLIC_ORIGINS = new Set([
+  "https://api.github.com",
+  "https://github.com",
+  "https://codeload.github.com",
+  "https://raw.githubusercontent.com",
+]);
 
 const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -139,30 +149,32 @@ export function githubHeaders(accept = "application/vnd.github+json"): Record<st
   return headers;
 }
 
-export async function fetchGitHubBounded(
-  path: string,
-  options?: { accept?: string; maxBytes?: number; timeoutMs?: number },
-): Promise<{ status: number; ok: boolean; text: string }> {
-  if (!path.startsWith("/") || path.includes("://") || path.includes("..")) {
-    throw new ProjectImportError("Interner API-Pfad ungültig.", 400);
-  }
-  const url = `https://api.github.com${path}`;
+export async function fetchAllowedUrlBytes(
+  url: string,
+  options?: { headers?: Record<string, string>; maxBytes?: number; timeoutMs?: number },
+): Promise<{ status: number; ok: boolean; bytes: Uint8Array }> {
   const parsed = new URL(url);
-  if (parsed.origin !== "https://api.github.com") {
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.port !== "" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    !ALLOWED_PUBLIC_ORIGINS.has(parsed.origin)
+  ) {
     throw new ProjectImportError("Nicht erlaubtes Ziel.", 400);
   }
 
   const maxBytes = options?.maxBytes ?? MAX_RESPONSE_BYTES;
   const timeoutMs = options?.timeoutMs ?? FETCH_TIMEOUT_MS;
-  const res = await fetch(url, {
+  const res = await fetch(parsed.toString(), {
     method: "GET",
-    headers: githubHeaders(options?.accept),
+    headers: options?.headers ?? { "User-Agent": "NexusTower-OS/0.6.2" },
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!res.body) {
-    return { status: res.status, ok: res.ok, text: "" };
+    return { status: res.status, ok: res.ok, bytes: new Uint8Array(0) };
   }
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -189,11 +201,301 @@ export async function fetchGitHubBounded(
     merged.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return { status: res.status, ok: res.ok, bytes: merged };
+}
+
+export async function fetchGitHubBounded(
+  path: string,
+  options?: { accept?: string; maxBytes?: number; timeoutMs?: number },
+): Promise<{ status: number; ok: boolean; text: string }> {
+  if (!path.startsWith("/") || path.includes("://") || path.includes("..")) {
+    throw new ProjectImportError("Interner API-Pfad ungültig.", 400);
+  }
+  const res = await fetchAllowedUrlBytes(`https://api.github.com${path}`, {
+    headers: githubHeaders(options?.accept),
+    maxBytes: options?.maxBytes,
+    timeoutMs: options?.timeoutMs,
+  });
   return {
     status: res.status,
     ok: res.ok,
-    text: new TextDecoder("utf-8", { fatal: false }).decode(merged),
+    text: new TextDecoder("utf-8", { fatal: false }).decode(res.bytes),
   };
+}
+
+/**
+ * Parses git smart-HTTP pkt-line refs text to extract HEAD symref, default branch and commit SHAs.
+ */
+export function parseGitInfoRefs(text: string): {
+  defaultBranch: string | null;
+  headSha: string | null;
+  branches: Record<string, string>;
+} {
+  const branches: Record<string, string> = {};
+  let defaultBranch: string | null = null;
+  let headSha: string | null = null;
+
+  const symrefMatch = text.match(/symref=HEAD:refs\/heads\/([A-Za-z0-9._/-]+)/);
+  if (symrefMatch && isValidBranchName(symrefMatch[1])) {
+    defaultBranch = symrefMatch[1];
+  }
+
+  const headMatch = text.match(/([0-9a-f]{40}) HEAD[\0\s]/);
+  if (headMatch) headSha = headMatch[1];
+
+  for (const m of text.matchAll(/([0-9a-f]{40}) refs\/heads\/([A-Za-z0-9._/-]+)/g)) {
+    if (isValidBranchName(m[2])) {
+      branches[m[2]] = m[1];
+    }
+  }
+
+  return { defaultBranch, headSha, branches };
+}
+
+/**
+ * Read-only in-memory USTAR tar parser: lists regular file paths and captures
+ * small text contents for requested key manifests without touching the filesystem.
+ */
+export function extractTarRegularFiles(
+  tarBytes: Uint8Array,
+  shouldReadContent: (relPath: string) => boolean,
+): { paths: string[]; contents: Map<string, string> } {
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const paths: string[] = [];
+  const contents = new Map<string, string>();
+
+  const readString = (start: number, len: number): string => {
+    let end = start;
+    const max = Math.min(start + len, tarBytes.byteLength);
+    while (end < max && tarBytes[end] !== 0) end++;
+    return decoder.decode(tarBytes.subarray(start, end));
+  };
+
+  let offset = 0;
+  let pendingPaxPath: string | null = null;
+  let pendingLongName: string | null = null;
+
+  while (offset + 512 <= tarBytes.byteLength) {
+    // Two zero blocks mark end of archive.
+    let allZero = true;
+    for (let i = 0; i < 512; i++) {
+      if (tarBytes[offset + i] !== 0) {
+        allZero = false;
+        break;
+      }
+    }
+    if (allZero) break;
+
+    const rawName = readString(offset, 100);
+    const sizeRaw = readString(offset + 124, 12).trim();
+    const typeFlag = tarBytes[offset + 156];
+    const prefix = readString(offset + 345, 155);
+    const size = Number.parseInt(sizeRaw || "0", 8);
+    if (!Number.isFinite(size) || size < 0) break;
+
+    const dataStart = offset + 512;
+    const dataEnd = dataStart + size;
+    const nextOffset = dataStart + Math.ceil(size / 512) * 512;
+    if (dataEnd > tarBytes.byteLength) break;
+
+    const typeChar = typeFlag === 0 ? "0" : String.fromCharCode(typeFlag);
+
+    if (typeChar === "x") {
+      // POSIX PAX extended header: extract `path=...` if present.
+      const paxText = decoder.decode(tarBytes.subarray(dataStart, dataEnd));
+      const match = paxText.match(/^\d+ path=(.+)\n/m);
+      if (match) pendingPaxPath = match[1].trim();
+    } else if (typeChar === "L") {
+      pendingLongName = decoder.decode(tarBytes.subarray(dataStart, dataEnd)).replace(/\0+$/, "").trim();
+    } else if (typeChar === "0") {
+      const fullName = pendingPaxPath ?? pendingLongName ?? (prefix ? `${prefix}/${rawName}` : rawName);
+      pendingPaxPath = null;
+      pendingLongName = null;
+
+      // Strip top-level GitHub archive folder `<repo>-<ref>/`.
+      const slashIdx = fullName.indexOf("/");
+      const relPath = slashIdx >= 0 ? fullName.slice(slashIdx + 1) : fullName;
+      if (
+        relPath &&
+        !relPath.startsWith("/") &&
+        !relPath.includes("..") &&
+        !relPath.includes("\\")
+      ) {
+        if (paths.length < MAX_SAMPLE_PATHS) {
+          paths.push(relPath);
+        }
+        if (size <= 120_000 && shouldReadContent(relPath) && contents.size < 12) {
+          contents.set(relPath, decoder.decode(tarBytes.subarray(dataStart, dataEnd)));
+        }
+      }
+    } else {
+      // Skip directories, symlinks, hardlinks and special entries.
+      pendingPaxPath = null;
+      pendingLongName = null;
+    }
+
+    offset = nextOffset;
+  }
+
+  return { paths, contents };
+}
+
+function detectLicenseFromText(text: string): string | null {
+  const head = text.slice(0, 600);
+  if (/MIT License/i.test(head)) return "MIT";
+  if (/Apache License\s*,?\s*Version 2\.0/i.test(head)) return "Apache-2.0";
+  if (/GNU GENERAL PUBLIC LICENSE\s+Version 3/i.test(head)) return "GPL-3.0";
+  if (/ISC License/i.test(head)) return "ISC";
+  if (/BSD 3-Clause/i.test(head)) return "BSD-3-Clause";
+  return null;
+}
+
+async function importViaCodeloadFallback(
+  target: ParsedGitHubTarget,
+  focusNote: string,
+): Promise<ImportedProjectSnapshot> {
+  const refsUrl = `https://github.com/${target.owner}/${target.name}.git/info/refs?service=git-upload-pack`;
+  const refsRes = await fetchAllowedUrlBytes(refsUrl, {
+    headers: { "User-Agent": "git/2.43.0 NexusTower-OS/0.6.2" },
+    maxBytes: 512_000,
+    timeoutMs: 8_000,
+  });
+  if (refsRes.status === 404 || refsRes.status === 401) {
+    throw new ProjectImportError(
+      `Repository ${target.repo} wurde auf GitHub nicht gefunden (oder ist privat ohne GITHUB_TOKEN).`,
+      404,
+    );
+  }
+  if (!refsRes.ok) {
+    throw new ProjectImportError(
+      `GitHub-Fallback fehlgeschlagen (HTTP ${refsRes.status}) beim Laden von ${target.repo}.`,
+      502,
+    );
+  }
+  const refsText = new TextDecoder("latin1").decode(refsRes.bytes);
+  const refs = parseGitInfoRefs(refsText);
+  const branch = target.branch || refs.defaultBranch || "main";
+  const commitSha = refs.branches[branch] ?? refs.headSha ?? "";
+  if (target.branch && !refs.branches[target.branch]) {
+    throw new ProjectImportError(`Branch „${target.branch}“ existiert in ${target.repo} nicht.`, 404);
+  }
+
+  const archiveUrl = `https://codeload.github.com/${target.owner}/${target.name}/tar.gz/refs/heads/${encodeURIComponent(branch)}`;
+  const archiveRes = await fetchAllowedUrlBytes(archiveUrl, {
+    headers: { "User-Agent": "NexusTower-OS/0.6.2" },
+    maxBytes: MAX_ARCHIVE_COMPRESSED_BYTES,
+    timeoutMs: 18_000,
+  });
+  if (archiveRes.status === 404) {
+    throw new ProjectImportError(`Archiv für ${target.repo} (${branch}) nicht gefunden.`, 404);
+  }
+  if (!archiveRes.ok) {
+    throw new ProjectImportError(`GitHub-Archiv nicht erreichbar (HTTP ${archiveRes.status}).`, 502);
+  }
+
+  let tarBytes: Uint8Array;
+  try {
+    tarBytes = gunzipSync(archiveRes.bytes, { maxOutputLength: MAX_ARCHIVE_UNCOMPRESSED_BYTES });
+  } catch {
+    throw new ProjectImportError("Archiv ist größer als das In-Memory-Limit (40 MB).", 413);
+  }
+
+  const { paths, contents } = extractTarRegularFiles(tarBytes, (rel) => {
+    const lower = rel.toLowerCase();
+    return (
+      lower === "readme.md" ||
+      rel === "package.json" ||
+      rel === "render.yaml" ||
+      /^license(\.[a-z0-9]+)?$/i.test(rel) ||
+      /^\.github\/workflows\/.+\.ya?ml$/i.test(rel)
+    );
+  });
+
+  const readmeKey = [...contents.keys()].find((k) => k.toLowerCase() === "readme.md");
+  const readmeExcerpt = readmeKey ? (contents.get(readmeKey) ?? "").trim().slice(0, MAX_README_CHARS) : "";
+  const licenseKey = [...contents.keys()].find((k) => /^license(\.[a-z0-9]+)?$/i.test(k));
+  const license = licenseKey ? detectLicenseFromText(contents.get(licenseKey) ?? "") : null;
+
+  const keyFiles: Array<{ path: string; summary: string }> = [];
+  if (contents.has("package.json")) {
+    keyFiles.push({ path: "package.json", summary: summarizePackageJson(contents.get("package.json")!) });
+  }
+  if (contents.has("render.yaml")) {
+    keyFiles.push({ path: "render.yaml", summary: summarizeRenderYaml(contents.get("render.yaml")!) });
+  }
+  for (const wf of paths.filter((p) => /^\.github\/workflows\/.+\.ya?ml$/i.test(p)).slice(0, 2)) {
+    if (contents.has(wf)) {
+      keyFiles.push({ path: wf, summary: summarizeWorkflow(contents.get(wf)!) });
+    }
+  }
+
+  // Infer primary language from real file extensions.
+  const extCounts = new Map<string, number>();
+  const extNames: Record<string, string> = {
+    ts: "TypeScript",
+    tsx: "TypeScript",
+    js: "JavaScript",
+    jsx: "JavaScript",
+    py: "Python",
+    go: "Go",
+    rs: "Rust",
+    kt: "Kotlin",
+    java: "Java",
+    swift: "Swift",
+  };
+  for (const p of paths) {
+    const m = p.match(/\.([a-z0-9]+)$/i);
+    const lang = m ? extNames[m[1].toLowerCase()] : undefined;
+    if (lang) extCounts.set(lang, (extCounts.get(lang) ?? 0) + 1);
+  }
+  const topLang = [...extCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+  // Optional real repo description from GitHub HTML og:description (non-fatal).
+  let description: string | null = null;
+  try {
+    const htmlRes = await fetchAllowedUrlBytes(`https://github.com/${target.owner}/${target.name}`, {
+      headers: { Accept: "text/html", "User-Agent": "NexusTower-OS/0.6.2" },
+      maxBytes: 400_000,
+      timeoutMs: 6_000,
+    });
+    if (htmlRes.ok) {
+      const html = new TextDecoder("utf-8", { fatal: false }).decode(htmlRes.bytes);
+      const descMatch = html.match(/<meta\s+(?:property="og:description"\s+content="([^"]*)"|content="([^"]*)"\s+property="og:description")/i);
+      const rawDesc = (descMatch?.[1] ?? descMatch?.[2] ?? "").trim();
+      if (rawDesc && !/^Contribute to .* development by creating an account/i.test(rawDesc)) {
+        description = rawDesc.replace(/\s+/g, " ").slice(0, 260);
+      }
+    }
+  } catch {
+    description = null;
+  }
+
+  const metadata: ImportedRepoMetadata = {
+    description,
+    language: topLang,
+    defaultBranch: branch,
+    archived: false,
+    stars: 0,
+    openIssues: 0,
+    license,
+    htmlUrl: `https://github.com/${target.owner}/${target.name}`,
+    isPrivate: false,
+  };
+
+  return distributeProjectToTower({
+    owner: target.owner,
+    name: target.name,
+    branch,
+    commitSha: commitSha || "HEAD",
+    treeSha: commitSha || "tarball",
+    metadata,
+    paths,
+    treeTruncated: paths.length >= MAX_SAMPLE_PATHS,
+    readmeExcerpt,
+    keyFiles,
+    focusNote,
+    source: "github-api",
+  });
 }
 
 function summarizePackageJson(text: string): string {
@@ -538,7 +840,8 @@ export async function importGitHubProject(
     throw new ProjectImportError(`Repository ${target.repo} wurde auf GitHub nicht gefunden (oder ist privat ohne GITHUB_TOKEN).`, 404);
   }
   if (repoRes.status === 403 || repoRes.status === 429) {
-    throw new ProjectImportError("GitHub-API-Ratenlimit erreicht. Später erneut versuchen oder GITHUB_TOKEN setzen.", 429);
+    // Shared cloud IPs often hit unauthenticated api.github.com limits; read real repo tree via codeload tarball.
+    return importViaCodeloadFallback(target, focusNote);
   }
   if (!repoRes.ok) {
     throw new ProjectImportError(`GitHub-API-Fehler (${repoRes.status}) beim Laden von ${target.repo}.`, 502);
