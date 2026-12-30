@@ -31,6 +31,14 @@ services:
         sync: false
       - key: NEXUS_ADMIN_PASSWORD
         sync: false
+      - key: NEXUS_LEGAL_NAME
+        sync: false
+      - key: NEXUS_LEGAL_ADDRESS
+        sync: false
+      - key: NEXUS_LEGAL_EMAIL
+        sync: false
+      - key: NEXUS_LEGAL_PHONE
+        sync: false
       - key: ALLOW_FREE_CLOUD
         value: "0"
       - key: NEXUS_SWARM_ENABLED

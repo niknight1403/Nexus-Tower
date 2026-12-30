@@ -14,6 +14,7 @@ import { worker } from "./worker.ts";
 import { recordRevenue, revenueSummary } from "./revenue.ts";
 import { registerSprintRoutes } from "./sprintRoutes.ts";
 import { registerSprintFloors } from "./sprintFloors.ts";
+import { impressumPage, privacyPage } from "./legalPages.ts";
 import {
   authConfig,
   authorizationUrl,
@@ -137,6 +138,10 @@ app.addHook("onRequest", async (req, rep) => {
   const pathOnly = req.url.split("?")[0];
   const isHealth = (req.method === "GET" || req.method === "HEAD") && pathOnly === "/healthz";
   if (isHealth) return;
+  const isPublicLegal =
+    (req.method === "GET" || req.method === "HEAD") &&
+    (pathOnly === "/privacy" || pathOnly === "/datenschutz" || pathOnly === "/impressum");
+  if (isPublicLegal) return;
   if(!allowDevice(req.headers.cookie))return rep.code(401).send({error:"USB-Sitzung abgelaufen"});
   const allowedHosts = ["127.0.0.1:" + port, "localhost:" + port];
   const allowedOrigins = ["http://" + reqHost];
@@ -162,6 +167,24 @@ app.get("/healthz", async () => ({
   mode: auth ? "tenant" : "single-user",
   version: appVersion,
 }));
+app.get("/privacy", async (_, rep) =>
+  rep
+    .header("cache-control", "no-store")
+    .type("text/html; charset=utf-8")
+    .send(privacyPage(process.env, appVersion)),
+);
+app.get("/datenschutz", async (_, rep) =>
+  rep
+    .header("cache-control", "no-store")
+    .type("text/html; charset=utf-8")
+    .send(privacyPage(process.env, appVersion)),
+);
+app.get("/impressum", async (_, rep) =>
+  rep
+    .header("cache-control", "no-store")
+    .type("text/html; charset=utf-8")
+    .send(impressumPage(process.env, appVersion)),
+);
 if (auth) {
   app.get("/auth/login", async (_, rep) => {
     const { verifier, challenge } = pkce();
@@ -559,6 +582,9 @@ button{background:linear-gradient(135deg,#2dd4bf,#38bdf8 55%,#8b5cf6);color:#061
 button:hover,.btn-alt:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .btn-alt{margin-top:10px;background:rgba(30,41,66,.72);color:#dce8f8;border:1px solid rgba(148,197,255,.22)}
 #err{margin-top:12px;font-size:13px;color:#fb7185;min-height:18px}
+.legal{display:flex;justify-content:center;gap:14px;margin-top:18px;padding-top:14px;border-top:1px solid rgba(148,197,255,.14);font-size:12px}
+.legal a{color:#9fb2cc;text-decoration:none}
+.legal a:hover{color:#7dd3fc;text-decoration:underline}
 @media (prefers-reduced-motion:reduce){button,.btn-alt,input{transition:none}}
 </style></head><body><main class="card"><div class="brand"><div class="spire" aria-hidden="true"><svg width="20" height="22" viewBox="0 0 20 22" fill="none"><path d="M10 1L18 6V16L10 21L2 16V6L10 1Z" stroke="#5eead4" stroke-width="1.5" fill="rgba(56,189,248,0.16)"/><path d="M10 1V21M2 6L10 11L18 6" stroke="#c4b5fd" stroke-width="1.1"/></svg></div><div><h1>NexusTower OS</h1><span class="ver">0.6.2 · Aurora-Glass</span></div></div><p>Anmeldung erforderlich, um auf Server und Steuerung zuzugreifen.</p>
 <form id="f"><label for="e">E-Mail</label><input id="e" type="email" autocomplete="username" required>
@@ -573,5 +599,5 @@ document.getElementById("f").addEventListener("submit",async ev=>{
     err.textContent=r.status===429?"Zu viele Fehlversuche. Bitte 15 Minuten warten.":"Anmeldung fehlgeschlagen. Zugangsdaten prüfen.";
   }catch{err.textContent="Server nicht erreichbar.";}
 });
-</script></main></body></html>`;
+</script><footer class="legal" aria-label="Rechtliches"><a href="/privacy">Datenschutz</a><a href="/impressum">Impressum</a></footer></main></body></html>`;
 }

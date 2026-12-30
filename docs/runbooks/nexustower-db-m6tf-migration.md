@@ -14,6 +14,19 @@
 
 ## 1. Backup, Restore-Test & Row-Count-Gegenprobe
 
+Empfohlen über das wiederverwendbare Skript `scripts/db-backup-and-verify.sh` (erzwingt `umask 077`, lehnt Pfade außerhalb des gitignorierten Ordners `backups/` ab und loggt niemals Verbindungs-URLs oder Passwörter):
+
+```bash
+# Vorabprüfung ohne DB-Zugriff:
+bash scripts/db-backup-and-verify.sh --dry-run
+bash scripts/db-backup-and-verify.sh --self-test
+
+# Wartungsfenster (URLs per read -rs setzen, niemals in Dateien speichern):
+bash scripts/db-backup-and-verify.sh --backup --restore-verify --encrypt
+```
+
+Manuelle Einzelbefehle (entsprechen dem Skript-Ablauf):
+
 ```bash
 mkdir -p backups
 TS="$(date -u +%Y%m%dT%H%M%SZ)"

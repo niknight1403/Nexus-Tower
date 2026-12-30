@@ -1,6 +1,11 @@
 # Android Release-Signatur, Physische Geräteabnahme & F46-Status
 
-Stand: `0.6.2` (Tag `v0.6.2`, Commit `779266c`). Die aktuelle Pre-Release-APK `NexusTower-0.6.2.apk` (`de.niknight.nexustower.rel062`, `versionCode 10`) ist mit einem kurzlebigen CI-Testzertifikat signiert (`CN=NexusTower CI test only`, gültig bis **29.01.2027**).
+Stand: **`v0.6.2-signed`** (reguläres Release auf Commit `4cb4fca`, Workflow-Lauf `52654497269`). Die aktuelle APK `NexusTower-0.6.2.apk` (`de.niknight.nexustower.rel062`, `versionCode 10`, SHA-256 `8bd07774d117e7b637ffe77f4cff6a006f455be3645e9f1bf5fbd86bcfc1c5e0`) ist mit dem **eigenen privaten 4096-Bit-RSA-Keystore** signiert (`v2`/`v3`, gültig `30.12.2026` – `17.05.2054`, Zertifikat-SHA-256 `A2:35:2F:88:99:5F:BE:B9:89:32:81:16:97:8E:BE:69:CF:05:CE:4D:9D:F1:EF:A4:6C:30:78:F5:87:0D:E2:02`). Das ältere Pre-Release `v0.6.2` (`779266c`) nutzt weiterhin das CI-Testzertifikat (gültig bis **29.01.2027**).
+
+## Automatisierte Prüfung vs. physische Geräteabnahme
+
+- **Automatisiert erledigt:** CI-Checks (`verify`, `emulator` Android 35 SwiftShader), `apksigner verify` (`v2`/`v3`), `keytool -printcert`-Fingerprint-Abgleich, `assets/index.html == dist/NexusTower.html`, `SHA256SUMS` und Signatur-Trennung über `.github/workflows/release-apk.yml` (`production-secret`).
+- **Weiterhin manuell auf echtem Smartphone offen:** Die vollständige Checkliste in Abschnitt 3 (kein Emulator-Lauf ersetzt die physische Geräteabnahme).
 
 ## 1. Privaten Release-Keystore lokal in Termux erzeugen
 
@@ -57,7 +62,7 @@ Auf einem echten Android-Gerät (mind. Android 8 / API 26, empfohlen Android 13�
   - `apps/api/src/releaseEngine.ts` (Jede nicht beobachtete Prüfung ist `UNKNOWN` und blockiert genauso wie `FAIL`; gefundene `*.jks`/`*.keystore` im Repo setzen `SECURITY=FAIL`; Freigabe erfordert zusätzlich eine benannte `approvedBy`-Person.)
   - `packages/floor-engine/src/floors.json` (Etage `F46`, Rolle `ReleaseGateAgent`).
 - **Noch fehlende manuelle Freigabekriterien vor einem echten Produktions-Release:**
-  1. Signatur mit eigenem privatem Release-Keystore (`production-secret`, gültig > 365 Tage) und Verifikation über `apksigner verify --print-certs`.
-  2. Vollständig abgehakte physische Smartphone-Abnahme (Abschnitt 3) ohne offene Crash-Logs.
-  3. Verifizierte `BUILD`-, `TESTS`-, `SECURITY`-, `MOBILE`-, `PRIVACY`- (Rechtstexte/Datenschutz/Impressum), `ROLLBACK`- (siehe DB-Runbook) und ggf. `COMMERCE`-Nachweise im Zielprojekt.
+  1. ~~Signatur mit eigenem privatem Release-Keystore (`production-secret`, gültig > 365 Tage)~~ — **erledigt** (`v0.6.2-signed`, gültig bis `17.05.2054`).
+  2. Vollständig abgehakte physische Smartphone-Abnahme (Abschnitt 3) ohne offene Crash-Logs — **offen**.
+  3. Verifizierte `BUILD`-, `TESTS`-, `SECURITY`-, `MOBILE`-, `PRIVACY`- (Routen `/privacy`, `/datenschutz`, `/impressum` vorhanden; echte `NEXUS_LEGAL_*`-Daten in Render pflegen), `ROLLBACK`- (siehe `scripts/db-backup-and-verify.sh` + DB-Runbook) und ggf. `COMMERCE`-Nachweise.
   4. Ausdrückliche menschliche Freigabe (`approvedBy`) durch den Projektinhaber — keine automatische Freigabe durch CI oder Agenten.
