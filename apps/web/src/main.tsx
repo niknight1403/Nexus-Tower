@@ -338,6 +338,8 @@ function App() {
     try {
       const res = await fetch(`${base}cloud/codespaces/${encodeURIComponent(name)}/${action}`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
       });
       const data = await res.json();
       if (!res.ok) throw Error(data.error || `Codespace-${action} fehlgeschlagen.`);
