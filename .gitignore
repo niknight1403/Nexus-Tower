@@ -10,3 +10,6 @@ tower-data/
 *.key
 *.pem
 *.pass
+backups/
+*.dump
+*.dump.sha256

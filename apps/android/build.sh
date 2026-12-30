@@ -23,7 +23,14 @@ if [[ -n ${NEXUS_APK_OUTPUT:-} ]]; then
   [[ "$out" = /* && "$out" == *.apk && ! -e "$out" ]] || { echo 'NEXUS_APK_OUTPUT must be an unused absolute APK path' >&2; exit 2; }
   [[ -d $(dirname "$out") ]] || { echo 'Output directory missing' >&2; exit 2; }
 fi
-"$bt/apksigner" sign --v4-signing-enabled false --ks "$KEYSTORE" --ks-pass "file:$PASSFILE" --out "$out" "$tmp/aligned.apk"
+sign_args=(--v4-signing-enabled false --ks "$KEYSTORE" --ks-pass "file:$PASSFILE")
+if [[ -n ${KEY_ALIAS:-} ]]; then
+  sign_args+=(--ks-key-alias "$KEY_ALIAS")
+fi
+if [[ -n ${KEY_PASSFILE:-} ]]; then
+  sign_args+=(--key-pass "file:$KEY_PASSFILE")
+fi
+"$bt/apksigner" sign "${sign_args[@]}" --out "$out" "$tmp/aligned.apk"
 "$bt/apksigner" verify --verbose --print-certs "$out"
 "$bt/zipalign" -c 4 "$out"
 if [[ -z ${NEXUS_APK_OUTPUT:-} ]]; then
