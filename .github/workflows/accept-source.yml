@@ -93,7 +93,7 @@ jobs:
           export ANDROID_AVD_HOME="$HOME/.android/avd"
           mkdir -p "$ANDROID_AVD_HOME/NexusQA.avd"
           printf "path=%s/NexusQA.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/NexusQA.ini"
-          printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=2048 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
+          printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=4096 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
           emulator -list-avds | grep NexusQA
           # Software GLES avoids the host Vulkan path during repeated WebView cold starts.
           emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -no-metrics > /tmp/emu.log 2>&1 &
@@ -115,6 +115,8 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           adb shell input keyevent 82
+          # Wait for the guest launcher before installing or opening WebViews.
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
           # Confirm that the old preview is separately installed and unchanged.
           adb install releases/NexusTower-0.5.1-preview.apk
           old_before=$(adb shell dumpsys package de.niknight.nexustower.preview | grep -E 'versionCode=|versionName=')
@@ -132,6 +134,14 @@ jobs:
             focused=0
             for retry in {1..20}; do
               focus=$(adb shell dumpsys window | grep -m1 'mCurrentFocus' || true)
+              # A system launcher ANR can obscure an already resumed candidate.
+              # Never dismiss an app ANR or accept an obscured window as a pass.
+              if [[ "$focus" == *'Application Not Responding: com.google.android.apps.nexuslauncher}'* ]]; then
+                echo "Restarting unresponsive guest launcher before checking candidate focus"
+                adb shell am force-stop com.google.android.apps.nexuslauncher
+                sleep 2
+                continue
+              fi
               if [[ "$focus" == *'de.niknight.nexustower.rel062/de.niknight.nexustower.MainActivity'* ]]; then
                 focused=1; printf '%s\n' "$focus"; break
               fi
