@@ -95,7 +95,8 @@ jobs:
           printf "path=%s/NexusQA.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/NexusQA.ini"
           printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=2048 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
           emulator -list-avds | grep NexusQA
-          emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics > /tmp/emu.log 2>&1 &
+          # Software GLES avoids the host Vulkan path during repeated WebView cold starts.
+          emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -feature -Vulkan -no-metrics > /tmp/emu.log 2>&1 &
           pid=$!
           logcat_pid=""
           trap 'free -m || true; echo "--- emu.log ---"; tail -40 /tmp/emu.log || true; echo "--- logcat ---"; tail -80 /tmp/logcat.txt || true; [ -n "$logcat_pid" ] && kill "$logcat_pid" 2>/dev/null || true; kill "$pid" 2>/dev/null || true' EXIT
