@@ -807,7 +807,7 @@ function App() {
             defaultOpen
           />
 
-          {!offline && <ProjectMemory key={repo} repo={repo} />}
+          {!offline && <ProjectMemory key={`memory:${repo}`} repo={repo} />}
           {!offline && <RunPanel run={active} select={changeUrl} />}
           {r && !r.demo && (
             <div id="sprints-section">
