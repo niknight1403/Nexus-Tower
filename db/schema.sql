@@ -18,3 +18,18 @@ CREATE TABLE IF NOT EXISTS imported_projects(
   snapshot jsonb not null,
   updated_at timestamptz default clock_timestamp()
 );
+
+-- User-created notes are scoped to one local project; this is not multi-tenancy.
+CREATE TABLE IF NOT EXISTS project_notes(
+  id uuid primary key,
+  project_id uuid not null references projects(id) on delete cascade,
+  slot smallint not null check(slot between 1 and 100),
+  title text not null check(char_length(title) between 1 and 100),
+  body text not null check(char_length(body) between 1 and 2000),
+  created_at timestamptz not null default clock_timestamp(),
+  unique(project_id,slot)
+);
+CREATE INDEX IF NOT EXISTS project_notes_lookup ON project_notes(project_id,created_at desc);
+
+-- Idempotent migration for databases created before note editing was introduced.
+ALTER TABLE project_notes ADD COLUMN IF NOT EXISTS version integer NOT NULL DEFAULT 1 CHECK(version > 0);

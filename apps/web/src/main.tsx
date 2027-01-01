@@ -1,3 +1,4 @@
+import { ProjectMemory } from "./ProjectNotes.tsx";
 import { Research } from "./Research.tsx";
 import { quickCheck } from "./quickcheck.ts";
 import type { Snapshot } from "./report.ts";
@@ -786,6 +787,15 @@ function App() {
             </button>
           </div>
 
+          <QuickPanel
+            url={url}
+            setUrl={changeUrl}
+            report={snapshot}
+            busy={checking}
+            error={scanError}
+            check={() => void scan().catch(() => {})}
+          />
+
           <Studio
             key={repo}
             repo={repo}
@@ -797,15 +807,7 @@ function App() {
             defaultOpen
           />
 
-          <QuickPanel
-            url={url}
-            setUrl={changeUrl}
-            report={snapshot}
-            busy={checking}
-            error={scanError}
-            check={() => void scan().catch(() => {})}
-          />
-
+          {!offline && <ProjectMemory key={repo} repo={repo} />}
           {!offline && <RunPanel run={active} select={changeUrl} />}
           {r && !r.demo && (
             <div id="sprints-section">

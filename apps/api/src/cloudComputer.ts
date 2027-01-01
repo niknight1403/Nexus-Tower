@@ -17,7 +17,7 @@ import {
 
 const SUPPORTED_SANDBOX_PROVIDERS = ["e2b", "freestyle", "daytona"] as const;
 const CODESPACE_NAME_RE = /^[a-z0-9-]{3,100}$/;
-const FREE_CODESPACE_MACHINE = "basicLinux32gb";
+const DEFAULT_CODESPACE_MACHINE = "basicLinux32gb";
 
 export function validateCodespaceName(raw: unknown): string {
   if (typeof raw !== "string") {
@@ -78,6 +78,10 @@ export function mapGitHubCodespaces(raw: unknown): CloudCodespaceItem[] {
   return items;
 }
 
+function requireStartAuthorization() {
+  if(process.env.NEXUS_CODESPACES_START_AUTHORIZED !== "1")
+    throw new ProjectImportError("CODESPACES_START_BLOCKED: Kontingent und Kostenlimit zuerst prüfen.",403);
+}
 function requireCodespacesToken(): string {
   const token = process.env.GITHUB_TOKEN?.trim();
   if (!token) {
@@ -169,9 +173,10 @@ export async function createGitHubCodespace(
   options?: { poster?: typeof postGitHubApi },
 ): Promise<CloudCodespaceItem> {
   requireCodespacesToken();
+  requireStartAuthorization();
   const target = parseGitHubRepo(repoInput, branchInput);
   const payload: Record<string, unknown> = {
-    machine: FREE_CODESPACE_MACHINE,
+    machine: DEFAULT_CODESPACE_MACHINE,
   };
   if (target.branch) payload.ref = target.branch;
 
@@ -202,6 +207,7 @@ export async function controlGitHubCodespace(
   options?: { poster?: typeof postGitHubApi },
 ): Promise<{ name: string; action: "start" | "stop"; state: string; webUrl: string | null }> {
   requireCodespacesToken();
+  if(action !== "stop") requireStartAuthorization();
   const name = validateCodespaceName(nameInput);
   const poster = options?.poster ?? postGitHubApi;
   const res = await poster(`/user/codespaces/${encodeURIComponent(name)}/${action}`);
@@ -639,8 +645,9 @@ export async function buildCloudComputerStatus(params: {
       status: codespacesUrl ? "live" : "needs-repo",
       connected: csRemote.connected,
       tokenConfigured: csRemote.tokenConfigured,
+      startAllowed: process.env.NEXUS_CODESPACES_START_AUTHORIZED === "1",
       launchUrl: codespacesUrl,
-      quotaSummary: "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte",
+      quotaSummary: "Kontingent und Kosten vor dem Start bei GitHub prüfen.",
       items: csRemote.items,
       note: csRemote.note,
     },

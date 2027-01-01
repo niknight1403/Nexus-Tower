@@ -103,7 +103,7 @@ export function CloudTab({
           </span>
         </div>
         <p>
-          {cs?.quotaSummary ?? "120 Core-Std./Monat (= 60 Std. auf 2-Core-VM) · 15 GB Storage frei · keine Kreditkarte"}
+          {cs?.quotaSummary ?? "Kontingent und Kosten vor dem Start bei GitHub prüfen."}
         </p>
         <p className="ag-cloud-note">
           {cs?.note ??
@@ -141,7 +141,7 @@ export function CloudTab({
                     <button
                       type="button"
                       className="ag-cs-btn"
-                      disabled={itemBusy || codespaceBusy !== null}
+                      disabled={(!running && !cs?.startAllowed) || itemBusy || codespaceBusy !== null}
                       onClick={() => onControlCodespace(item.name, running ? "stop" : "start")}
                     >
                       {itemBusy ? "…" : running ? "Stop" : "Start"}
@@ -158,15 +158,15 @@ export function CloudTab({
             <button
               type="button"
               className="primary"
-              disabled={codespaceBusy !== null}
+              disabled={!cs?.startAllowed || codespaceBusy !== null}
               onClick={onCreateCodespace}
             >
               {codespaceBusy === "__create__"
                 ? "Startet Codespace …"
-                : "Neuen 2-Core-Codespace starten (frei)"}
+                : "Neuen 2-Core-Codespace starten"}
             </button>
           )}
-          {cs?.launchUrl ? (
+          {cs?.launchUrl && !cs.startAllowed ? <p>Start gesperrt. Der Betreiber muss das Kostenlimit prüfen und den Start freigeben.</p> : cs?.launchUrl ? (
             <a
               className={cs.connected ? "ag-link-secondary" : "ag-link-primary"}
               href={cs.launchUrl}

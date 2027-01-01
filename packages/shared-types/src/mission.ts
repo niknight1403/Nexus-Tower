@@ -174,6 +174,7 @@ export interface CloudComputerStatus {
     connected: boolean;
     tokenConfigured: boolean;
     launchUrl: string | null;
+    startAllowed?: boolean;
     quotaSummary: string;
     items: CloudCodespaceItem[];
     note: string;

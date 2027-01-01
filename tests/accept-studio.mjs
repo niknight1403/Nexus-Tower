@@ -4,8 +4,8 @@ import {pathToFileURL} from "node:url";
 const b=await chromium.launch({executablePath:process.env.CHROME||"/usr/bin/chromium",args:["--no-sandbox"]});
 const ask="Gebe mir einen angepassten promt für mein Github Repositery Projekt nexus-Tower analysiere den aktuellen Stand und gebe mir dann den promt";
 try{
- for(const width of [360,390,430,1280]){
-  const page=await b.newPage({viewport:{width,height:844}});
+ for(const width of [360,390,412,430,768,1280,1440]){
+  const page=await b.newPage({viewport:{width,height:({360:800,412:915,768:1024,1440:900})[width]||844}});
   page.setDefaultTimeout(12000);
   const post=[],errors=[];
   page.on("pageerror",e=>errors.push(String(e)));

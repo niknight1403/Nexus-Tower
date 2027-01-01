@@ -417,6 +417,13 @@ test("Codespaces API fails closed without GITHUB_TOKEN and works with mocked tok
     );
 
     process.env.GITHUB_TOKEN = "dummy-test-token-value";
+    const previous = process.env.NEXUS_CODESPACES_START_AUTHORIZED;
+    delete process.env.NEXUS_CODESPACES_START_AUTHORIZED;
+    try {
+      const poster = async (): Promise<never> => {throw Error("unexpected request")};
+      await assert.rejects(createGitHubCodespace("example/test","main",{poster}),/CODESPACES_START_BLOCKED/);
+      await assert.rejects(controlGitHubCodespace("example-test","start",{poster}),/CODESPACES_START_BLOCKED/);
+      process.env.NEXUS_CODESPACES_START_AUTHORIZED="1";
     const created = await createGitHubCodespace("niknight1403/Nexus-Tower", "main", {
       poster: async (path, body) => {
         assert.equal(path, "/repos/niknight1403/Nexus-Tower/codespaces");
@@ -439,6 +446,10 @@ test("Codespaces API fails closed without GITHUB_TOKEN and works with mocked tok
     assert.equal(created.name, "nexus-free-vm-01");
     assert.equal(created.state, "Starting");
 
+    } finally {
+      if(previous===undefined)delete process.env.NEXUS_CODESPACES_START_AUTHORIZED;
+      else process.env.NEXUS_CODESPACES_START_AUTHORIZED=previous;
+    }
     const stopped = await controlGitHubCodespace("nexus-free-vm-01", "stop", {
       poster: async (path) => {
         assert.equal(path, "/user/codespaces/nexus-free-vm-01/stop");

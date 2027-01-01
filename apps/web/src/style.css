@@ -1514,3 +1514,21 @@ details { padding: 13px 15px; margin-top: 12px; }
   }
   button:hover, .ag-callout:hover { transform: none; }
 }
+
+.project-notes { margin:12px 0; padding:12px; }
+.project-notes summary { font-weight:650; }
+.project-notes form { display:flex; flex-direction:column; align-items:stretch; gap:6px; }
+.project-notes label { display:block; font-size:13px; }
+.project-notes input, .project-notes textarea { width:100%; margin:6px 0; }
+.project-notes .project-note { margin-top:8px; padding:12px; background:#19283c; }
+.project-note p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.project-note button { min-height:40px; }
+
+.note-actions { display:flex; flex-wrap:wrap; gap:8px; }
+
+.note-select { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); }
+.project-notes .note-select input[type=checkbox] { width:18px; height:18px; min-height:18px; flex:none; margin:0; }
+.context-preview-controls { margin:12px 0; padding:12px; background:#101d2e; }
+.context-preview-controls select { display:block; width:100%; margin:6px 0 10px; }
+.context-preview-note { margin-top:8px; padding:10px; border:1px solid var(--line); border-radius:8px; overflow-wrap:anywhere; }
+.context-preview-note pre { white-space:pre-wrap; overflow-wrap:anywhere; }
