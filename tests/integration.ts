@@ -11,10 +11,20 @@ import { start, step } from "../packages/floor-engine/src/engine.ts";
 
 const exec = promisify(execFile);
 const fixture = resolve("tests/fixtures/engineering");
-const runtime = (["docker", "podman"] as const).find((name) =>
-  spawnSync(name, ["info"], { stdio: "ignore", timeout: 5000 }).status === 0,
-);
 const required = process.env.NEXUSTOWER_REQUIRE_SANDBOX_TEST === "1";
+const runtime = (["docker", "podman"] as const).find((name) => {
+  // A busy CI daemon can time out even after the image was pulled.
+  const attempts = required ? 3 : 1;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const probe = spawnSync(name, ["info"], { stdio: "ignore", timeout: 5000 });
+    if (probe.status === 0) return true;
+    const code = probe.error && "code" in probe.error ? probe.error.code : undefined;
+    if (code === "ENOENT") return false;
+    if (required) console.warn(name, "info", attempt, code ?? probe.signal ?? probe.status);
+    if (attempt < attempts) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+  }
+  return false;
+});
 
 function repository() {
   const parent = mkdtempSync(join(tmpdir(), "tower-integration-"));

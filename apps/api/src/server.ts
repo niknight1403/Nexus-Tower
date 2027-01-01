@@ -1,3 +1,4 @@
+import {registerMemory} from "./projectMemory.ts";
 import {toolCheck} from "./toolCheck.ts";
 import {control} from "./control.ts";
 import {allowDevice} from "./device.ts";
@@ -126,6 +127,7 @@ const accountQuery: (sql: string, ...args: unknown[]) => Promise<any[]> = auth
     }
   : q;
 const requireLogin = auth !== undefined || process.env.NEXUS_REQUIRE_LOGIN === "1";
+if ((host === "0.0.0.0" || publicOrigin) && !requireLogin) throw Error("PUBLIC_LOGIN_REQUIRED");
 function runtimeFor(req: { headers: Record<string, unknown>; method: string }) {
   if (!auth) return undefined;
   const session = sessions.read(req.headers.cookie as string | undefined);
@@ -151,6 +153,11 @@ const sprintFloorsRegistered = registerSprintFloors(registerFloorHandler);
 registerSprintRoutes(app, { q: queryFor, run: runFor });
 app.addHook("onRequest", async (req, rep) => {
   const reqHost = req.headers.host;
+  const route = req.routeOptions.url ?? "";
+  if (auth && (route.startsWith(root+"cloud/codespaces") ||
+    (process.env.GITHUB_TOKEN?.trim() && [root+"cloud",root+"cloud/analyze",root+"project/repos",root+"project/import"].includes(route))))
+    return rep.code(403).send({error:"TENANT_GITHUB_CREDENTIALS_REQUIRED"});
+  if (route.startsWith(root+"projects")) rep.header("cache-control","no-store");
   const pathOnly = req.url.split("?")[0];
   const isHealth = (req.method === "GET" || req.method === "HEAD") && pathOnly === "/healthz";
   if (isHealth) return;
@@ -168,7 +175,7 @@ app.addHook("onRequest", async (req, rep) => {
   if (
     !allowedHosts.includes(reqHost ?? "") ||
     (req.headers.origin && !allowedOrigins.includes(req.headers.origin)) ||
-    (req.method === "POST" &&
+    (["POST","PATCH"].includes(req.method) &&
       !req.headers["content-type"]?.startsWith("application/json"))
   )
     return rep.code(403).send({ error: "Nur lokaler Zugriff" });
@@ -178,6 +185,7 @@ app.addHook("onRequest", async (req, rep) => {
     return rep.code(401).send({ error: "ANMELDUNG_ERFORDERLICH" });
   }
 });
+if (!auth) registerMemory(app,root,q);
 app.get("/healthz", async () => ({
   ok: true,
   mode: auth ? "tenant" : "single-user",
@@ -327,7 +335,7 @@ app.post<{Body:{prompt?:unknown}}>(root+"studio/answer",async(req,rep)=>{
  try{return await studioAnswer(prompt, studioRouter, await runFor(req))}
  catch{return rep.code(503).send({error:"Lokales Modell nicht erreichbar"})}
 });
-app.get(root+"capabilities",async()=>({server:true,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
+app.get(root+"capabilities",async()=>({server:true,projectNotes:!auth,localModel:await discoverLocal(),smithy:process.env.NEXUS_SMITHY_ENABLED==="1" && !!process.env.NEXUS_SMITHY_PROJECT,mesh:process.env.NEXUS_SWARM_ENABLED==="1" && !!process.env.FREE_ROUTE_HUNTER_API_KEY,sprints:{floors:sprintFloorsRegistered}}));
 
 // Active imported project & read-only Cloud Computer state (tenant-isolated in memory when auth mode is active).
 const tenantProjects = new Map<string, ImportedProjectSnapshot>();
@@ -364,6 +372,7 @@ async function storeProjectFor(
     tenantProjects.set(session.tenantId, snapshot);
     return;
   }
+  await q("insert into projects(id,github_url) values($1,$2) on conflict(github_url) do nothing",crypto.randomUUID(),"https://github.com/"+snapshot.repo);
   await q(
     "insert into imported_projects(id,repo,branch,commit_sha,snapshot,updated_at) values($1,$2,$3,$4,$5,clock_timestamp()) on conflict(id) do update set repo=excluded.repo,branch=excluded.branch,commit_sha=excluded.commit_sha,snapshot=excluded.snapshot,updated_at=clock_timestamp()",
     "active",

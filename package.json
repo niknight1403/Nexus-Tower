@@ -6,7 +6,7 @@
     "android:connect": "node apps/android/connect.mjs",
     "start": "node apps/api/src/server.ts",
     "build": "node build.mjs",
-    "test": "node --test tests/*.ts",
+    "test": "node --test --test-concurrency=2 tests/*.ts",
     "check": "tsc --noEmit",
     "deploy:check": "node deploy/preflight.mjs"
   },

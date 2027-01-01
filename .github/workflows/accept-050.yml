@@ -1,0 +1,77 @@
+name: NexusTower 0.5.0 Android acceptance
+on:
+  push:
+    branches: [qa/nexus-050-device]
+permissions:
+  contents: read
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify published binary
+        run: |
+          cd releases
+          sha256sum -c SHA256SUMS-preview
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose NexusTower-0.5.0-preview.apk
+      - name: Android 35 cold launch and studio
+        timeout-minutes: 13
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          sudo chgrp "$(id -gn)" /dev/kvm && sudo chmod g+rw /dev/kvm
+          sdkmanager 'system-images;android-35;google_apis;x86_64' emulator platform-tools
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME/NexusQA.avd"
+          printf "path=%s/NexusQA.avd\ntarget=android-35\n" "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/NexusQA.ini"
+          printf "%s\n" AvdId=NexusQA abi.type=x86_64 hw.cpu.arch=x86_64 hw.cpu.ncore=2 hw.ramSize=2048 hw.lcd.width=1080 hw.lcd.height=2400 hw.lcd.density=400 hw.keyboard=yes image.sysdir.1=system-images/android-35/google_apis/x86_64/ tag.id=google_apis > "$ANDROID_AVD_HOME/NexusQA.avd/config.ini"
+          emulator -list-avds | grep NexusQA
+          emulator -avd NexusQA -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -no-metrics > /tmp/emu.log 2>&1 &
+          pid=$!
+          trap 'tail -20 /tmp/emu.log; kill "$pid" || true' EXIT
+          sleep 5
+          kill -0 "$pid"
+          timeout 90 adb wait-for-device
+          for i in {1..120}; do
+            if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+            sleep 2
+          done
+          adb shell getprop sys.boot_completed | grep 1
+          adb shell input keyevent 82
+          adb install releases/NexusTower-0.5.0-preview.apk
+          for pass in 1 2; do
+            adb shell am force-stop de.niknight.nexustower
+            adb shell am start -W -n de.niknight.nexustower/.MainActivity
+            sleep 8
+            adb shell dumpsys window | grep -E 'mCurrentFocus.*de.niknight.nexustower'
+            for retry in {1..10}; do
+              adb shell rm -f /sdcard/view.xml
+              adb shell uiautomator dump /sdcard/view.xml || true
+              adb exec-out cat /sdcard/view.xml > /tmp/view.xml || true
+              if grep -q Entwicklungsstudio /tmp/view.xml; then break; fi
+              sleep 2
+            done
+            python3 - <<'PY'
+          import xml.etree.ElementTree as ET,re,subprocess
+          nodes=list(ET.parse('/tmp/view.xml').iter('node'))
+          labels=lambda n:n.get("text","")+" "+n.get("content-desc","")
+          print([labels(n)[:90] for n in nodes][:40])
+          el=next(n for n in nodes if "Entwicklungsstudio" in labels(n))
+          x,y,r,b=map(int,re.findall(r'\d+',el.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((x+r)//2),str((y+b)//2)],check=True)
+          PY
+            sleep 2
+            for retry in {1..6}; do
+              adb shell rm -f /sdcard/open.xml
+              adb shell uiautomator dump /sdcard/open.xml || true
+              adb exec-out cat /sdcard/open.xml > /tmp/open.xml || true
+              if grep -q Integrator /tmp/open.xml; then break; fi
+              sleep 2
+            done
+            grep -q 'Integrator' /tmp/open.xml
+            adb shell pidof de.niknight.nexustower
+            echo "Android launch and studio pass $pass"
+          done
